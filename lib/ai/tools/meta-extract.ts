@@ -325,3 +325,59 @@ export function scoreTags(tags: MetaTags): { score: number; findings: Finding[] 
 
   return { score, findings };
 }
+
+// ---- bounding what leaves this module -----------------------------------------------
+//
+// Page-controlled strings can be huge (a fetched page may be up to 2 MiB, and a hostile
+// one can put all of it in a single meta tag). Everything this module's results feed
+// - the findings card, the chat model's tool output, the suggestions prompt - must stay
+// small. Scoring runs on the FULL extracted values (so findings such as the title
+// length are measured on the real title); only the copies that leave the tool are
+// bounded. See runFetchMetaTags.
+
+export const TAG_LIMITS = {
+  title: 300,
+  description: 600,
+  robots: 200,
+  ogTitle: 300,
+  twitterCard: 100,
+  url: 2048,
+  findingValue: 600,
+} as const;
+
+/**
+ * Truncates to at most `max` code points, ending in an ellipsis when it cut anything.
+ * Cheap on huge input: it never materialises the whole string as an array, and it
+ * cuts on a code point boundary so an emoji is never split into a lone surrogate.
+ */
+export function clampText(value: string, max: number): string {
+  const limit = Math.max(1, Math.floor(max));
+  if (value.length <= limit) return value; // UTF-16 length <= limit implies <= limit code points
+  const window = limit * 2 + 2; // enough UTF-16 units to hold more than `limit` code points
+  const head = Array.from(value.slice(0, window));
+  if (value.length <= window && head.length <= limit) return value;
+  return head.slice(0, limit - 1).join('') + '\u2026';
+}
+
+function capField(value: string | null, max: number): string | null {
+  return value === null ? null : clampText(value, max);
+}
+
+export function boundTags(tags: MetaTags): MetaTags {
+  return {
+    title: capField(tags.title, TAG_LIMITS.title),
+    description: capField(tags.description, TAG_LIMITS.description),
+    canonical: capField(tags.canonical, TAG_LIMITS.url),
+    robots: capField(tags.robots, TAG_LIMITS.robots),
+    ogTitle: capField(tags.ogTitle, TAG_LIMITS.ogTitle),
+    ogImage: capField(tags.ogImage, TAG_LIMITS.url),
+    twitterCard: capField(tags.twitterCard, TAG_LIMITS.twitterCard),
+  };
+}
+
+export function boundFindings(findings: Finding[]): Finding[] {
+  return findings.map((finding) => ({
+    ...finding,
+    value: capField(finding.value, TAG_LIMITS.findingValue),
+  }));
+}

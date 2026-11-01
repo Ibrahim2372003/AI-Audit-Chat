@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { resolveModel } from '../model';
 import {
   createSeoSuggestions,
+  InsufficientPageDataError,
   InvalidSeoSuggestionOutputError,
   parseSeoSuggestionRequest,
   SeoSuggestionConfigurationError,
+  UnsafeSeoSuggestionOutputError,
 } from '../seo-suggestions';
 import type { SeoSuggestionContentSchema } from '../seo-suggestion-schema';
 import type { runFetchMetaTags } from '../tools/fetch-meta-tags';
@@ -67,6 +69,43 @@ describe('createSeoSuggestions', () => {
     expect(result.description.current).toBe(audit.tags.description);
   });
 
+  it('preserves a valid model decision to keep both current values', async () => {
+    const suitableTitle = 'Telegram Web | Fast Messaging';
+    const suitableDescription =
+      'Telegram Web lets you access your messages from a browser and continue conversations across your devices.';
+    const suitableAudit: Audit = {
+      ...audit,
+      tags: {
+        ...audit.tags,
+        title: suitableTitle,
+        description: suitableDescription,
+      },
+    };
+    const keepCurrent: typeof content = {
+      title: {
+        suggested: suitableTitle,
+        rationale: 'The title is clear, descriptive, and within the recommended length.',
+      },
+      description: {
+        suggested: suitableDescription,
+        rationale: 'The description accurately explains the service and is an appropriate length.',
+      },
+    };
+
+    const result = await createSeoSuggestions(audit.url, {
+      resolveModel: readyModel,
+      fetchAudit: async () => suitableAudit,
+      generate: async () => keepCurrent,
+    });
+
+    expect(result.title.current).toBe(suitableTitle);
+    expect(result.title.suggested).toBe(suitableTitle);
+    expect(result.title.rationale).toBe(keepCurrent.title.rationale);
+    expect(result.description.current).toBe(suitableDescription);
+    expect(result.description.suggested).toBe(suitableDescription);
+    expect(result.description.rationale).toBe(keepCurrent.description.rationale);
+  });
+
   it('rejects malformed structured model output', async () => {
     await expect(
       createSeoSuggestions(audit.url, {
@@ -77,29 +116,40 @@ describe('createSeoSuggestions', () => {
     ).rejects.toBeInstanceOf(InvalidSeoSuggestionOutputError);
   });
 
-  it('handles missing metadata as null current values and includes actual findings', async () => {
-    const missingMetadata: Audit = {
+  it('handles a missing title as a null current value and includes actual findings', async () => {
+    const missingTitle: Audit = {
       ...audit,
-      tags: { ...audit.tags, title: null, description: null },
+      tags: { ...audit.tags, title: null },
       findings: [
         { label: 'Title tag present', pass: false, value: null },
-        { label: 'Meta description present', pass: false, value: null },
+        { label: 'Meta description present', pass: true, value: 'A useful widget for everyday tasks.' },
       ],
-      score: 15,
+      score: 35,
     };
     const generate = vi.fn(async (_model, receivedAudit) => {
       expect(receivedAudit.tags.title).toBeNull();
-      expect(receivedAudit.findings).toEqual(missingMetadata.findings);
+      expect(receivedAudit.findings).toEqual(missingTitle.findings);
       return content;
     });
 
     const result = await createSeoSuggestions(audit.url, {
       resolveModel: readyModel,
-      fetchAudit: async () => missingMetadata,
+      fetchAudit: async () => missingTitle,
       generate,
     });
 
     expect(result.title.current).toBeNull();
+    expect(result.description.current).toBe('A useful widget for everyday tasks.');
+  });
+
+  it('handles a missing description as a null current value', async () => {
+    const missingDescription: Audit = { ...audit, tags: { ...audit.tags, description: null } };
+    const result = await createSeoSuggestions(audit.url, {
+      resolveModel: readyModel,
+      fetchAudit: async () => missingDescription,
+      generate: async () => content,
+    });
+    expect(result.title.current).toBe('Widget | Example');
     expect(result.description.current).toBeNull();
   });
 
@@ -140,5 +190,95 @@ describe('createSeoSuggestions', () => {
         },
       }),
     ).rejects.toBe(providerError);
+  });
+});
+
+describe('createSeoSuggestions: no page data to ground on', () => {
+  const noMetadata: Audit = {
+    ...audit,
+    tags: { ...audit.tags, title: null, description: null },
+    findings: [
+      { label: 'Title tag present', pass: false, value: null },
+      { label: 'Meta description present', pass: false, value: null },
+    ],
+    score: 0,
+  };
+
+  it('refuses when both title and description are absent, without calling the model', async () => {
+    const generate = vi.fn(async () => content);
+    await expect(
+      createSeoSuggestions(audit.url, {
+        resolveModel: readyModel,
+        fetchAudit: async () => noMetadata,
+        generate,
+      }),
+    ).rejects.toBeInstanceOf(InsufficientPageDataError);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('treats whitespace-only title and description as absent', async () => {
+    const generate = vi.fn(async () => content);
+    await expect(
+      createSeoSuggestions(audit.url, {
+        resolveModel: readyModel,
+        fetchAudit: async () => ({ ...noMetadata, tags: { ...noMetadata.tags, title: '  ', description: '\n' } }),
+        generate,
+      }),
+    ).rejects.toBeInstanceOf(InsufficientPageDataError);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a missing-data page before checking anything the model could return', async () => {
+    const fetchAudit = vi.fn(async () => noMetadata);
+    await expect(
+      createSeoSuggestions(audit.url, { resolveModel: readyModel, fetchAudit, generate: async () => 'garbage' }),
+    ).rejects.toBeInstanceOf(InsufficientPageDataError);
+    expect(fetchAudit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createSeoSuggestions: unsafe model output', () => {
+  const run = (generated: unknown) =>
+    createSeoSuggestions(audit.url, {
+      resolveModel: readyModel,
+      fetchAudit: async () => audit,
+      generate: async () => generated,
+    });
+  const withTitle = (suggested: string, rationale = content.title.rationale) => ({
+    ...content,
+    title: { suggested, rationale },
+  });
+
+  it('rejects well-formed but unsafe suggestions with a distinct, typed error', async () => {
+    const cases: [string, unknown, string][] = [
+      ['html', withTitle('<b>Widget</b> for Everyday Tasks'), 'html'],
+      ['url', withTitle('Widgets at https://evil.test | Example'), 'url'],
+      ['applied claim', withTitle('Widget for Everyday Tasks | Example', 'I have updated your title on the live site.'), 'applied_claim'],
+      ['keyword stuffing', withTitle('Cheap Widget Cheap Widgets Buy Cheap Widget Online Cheap'), 'keyword_stuffing'],
+    ];
+    for (const [, generated, reason] of cases) {
+      const error = await run(generated).catch((e) => e);
+      expect(error).toBeInstanceOf(UnsafeSeoSuggestionOutputError);
+      expect(error.reason).toBe(reason);
+    }
+  });
+
+  it('keeps a shape failure distinct from a safety failure', async () => {
+    await expect(run({ title: 'nope' })).rejects.toBeInstanceOf(InvalidSeoSuggestionOutputError);
+  });
+
+  it('accepts a valid keep-current suggestion even when the current text would trip a rule', async () => {
+    const stuffy: Audit = { ...audit, tags: { ...audit.tags, title: 'Pizza Pizza Pizza Express' } };
+    const result = await createSeoSuggestions(audit.url, {
+      resolveModel: readyModel,
+      fetchAudit: async () => stuffy,
+      generate: async () => withTitle('Pizza Pizza Pizza Express', 'The title is already clear and distinctive.'),
+    });
+    expect(result.title.suggested).toBe(result.title.current);
+  });
+
+  it('still accepts the normal fixture', async () => {
+    const result = await run(content);
+    expect(result.title.suggested).toBe(content.title.suggested);
   });
 });

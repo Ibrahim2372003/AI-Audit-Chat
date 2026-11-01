@@ -1,14 +1,7 @@
-import {
-  classifyAiError,
-  describeAiError,
-  findSiteFetchError,
-  toClientError,
-} from '@/lib/ai/errors';
+import { suggestionErrorResponse } from '@/lib/ai/seo-suggestion-http';
 import {
   createSeoSuggestions,
-  InvalidSeoSuggestionOutputError,
   parseSeoSuggestionRequest,
-  SeoSuggestionConfigurationError,
 } from '@/lib/ai/seo-suggestions';
 import { getClientKey, rateLimit } from '@/lib/security/rate-limit';
 
@@ -91,46 +84,6 @@ export async function POST(request: Request): Promise<Response> {
   try {
     return jsonResponse(await createSeoSuggestions(input.url), 200);
   } catch (error) {
-    const siteError = findSiteFetchError(error);
-    if (siteError) {
-      console.warn('[seo-suggestions] site fetch failed', {
-        code: siteError.code,
-        host: safeHost(input.url),
-      });
-      return jsonResponse({ error: siteError.message }, 502);
-    }
-
-    if (error instanceof SeoSuggestionConfigurationError) {
-      console.error(`[seo-suggestions] AI configuration error: ${error.detail}`);
-      return jsonResponse(
-        { error: toClientError('config_missing') },
-        503,
-      );
-    }
-
-    if (error instanceof InvalidSeoSuggestionOutputError) {
-      console.error('[seo-suggestions] AI provider returned invalid suggestion data');
-      return jsonResponse(
-        { error: 'Suggestions could not be validated. Please try again.' },
-        502,
-      );
-    }
-
-    console.error('[seo-suggestions] AI request failed:', {
-      code: classifyAiError(error),
-      ...describeAiError(error),
-    });
-    return jsonResponse(
-      { error: toClientError(classifyAiError(error)) },
-      502,
-    );
-  }
-}
-
-function safeHost(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return 'invalid-url';
+    return suggestionErrorResponse(error, input.url);
   }
 }

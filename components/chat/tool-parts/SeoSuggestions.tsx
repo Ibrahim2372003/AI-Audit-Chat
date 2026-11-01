@@ -2,7 +2,11 @@
 
 import { useState } from 'react';
 import { SeoSuggestionsSchema, type SeoSuggestions } from '@/lib/ai/seo-suggestion-schema';
-import { AI_ERROR_COPY, parseAiErrorCode } from '@/lib/ai/errors';
+import {
+  copyButtonLabel,
+  isUnchangedSuggestion,
+  suggestionErrorMessage,
+} from '@/lib/ai/seo-suggestion-copy';
 
 type SeoSuggestionsProps = {
   url: string;
@@ -43,8 +47,7 @@ export function SeoSuggestions({ url }: SeoSuggestionsProps) {
           typeof body.error === 'string'
             ? body.error
             : 'Suggestions could not be generated. Please retry.';
-        const code = parseAiErrorCode(responseError);
-        setError(code ? AI_ERROR_COPY[code] : responseError);
+        setError(suggestionErrorMessage(responseError));
         return;
       }
 
@@ -102,6 +105,7 @@ export function SeoSuggestions({ url }: SeoSuggestionsProps) {
         <div className="mt-3 space-y-3">
           <SuggestionField
             label="SEO title"
+            copyName="SEO title"
             field="title"
             value={suggestions.title}
             copied={copied === 'title'}
@@ -109,6 +113,7 @@ export function SeoSuggestions({ url }: SeoSuggestionsProps) {
           />
           <SuggestionField
             label="Meta description"
+            copyName="meta description"
             field="description"
             value={suggestions.description}
             copied={copied === 'description'}
@@ -125,12 +130,14 @@ export function SeoSuggestions({ url }: SeoSuggestionsProps) {
 
 function SuggestionField({
   label,
+  copyName,
   field,
   value,
   copied,
   onCopy,
 }: {
   label: string;
+  copyName: string;
   field: 'title' | 'description';
   value: SeoSuggestions['title'];
   copied: boolean;
@@ -153,12 +160,15 @@ function SuggestionField({
           <dd className="text-[#C4C9D4]">{value.rationale}</dd>
         </div>
       </dl>
+      {isUnchangedSuggestion(value.current, value.suggested) && (
+        <p className="mt-2 text-xs text-[#4FD1A5]">No change suggested for this field.</p>
+      )}
       <button
         type="button"
         onClick={() => void onCopy(value.suggested, field)}
         className="mt-3 rounded-md border border-[#262B36] px-3 py-1.5 text-xs font-semibold text-[#E7E9EE] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C9CFF]"
       >
-        {copied ? `Copied ${label.toLowerCase()}` : `Copy ${label.toLowerCase()}`}
+        {copyButtonLabel(copyName, copied)}
       </button>
     </div>
   );

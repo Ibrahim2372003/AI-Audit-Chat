@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { z } from 'zod';
 import { safeFetchHtml } from '../../security/safe-fetch';
 import { findSiteFetchError } from '../errors';
-import { extractMetaTags, scoreTags } from './meta-extract';
+import { boundFindings, boundTags, extractMetaTags, scoreTags } from './meta-extract';
 
 /**
  * fetchMetaTags
@@ -63,15 +63,20 @@ export async function runFetchMetaTags(url: string, deps: RunDeps = {}) {
     throw error;
   }
 
-  const tags = extractMetaTags(html);
-  const { score, findings } = scoreTags(tags);
+  // Score and findings are computed from the FULL extracted values, so scores and
+  // measurements (e.g. the true title length) are exact. Only then is everything that
+  // leaves this function bounded: it is shown in the UI, handed to the chat model as
+  // the tool result, and fed to the suggestions prompt, so one hostile page must not
+  // be able to inflate any of them.
+  const fullTags = extractMetaTags(html);
+  const { score, findings } = scoreTags(fullTags);
 
   return {
     url,
     fetchedAt: new Date().toISOString(),
-    tags,
+    tags: boundTags(fullTags),
     score,
-    findings,
+    findings: boundFindings(findings),
   };
 }
 

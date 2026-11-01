@@ -72,8 +72,28 @@ export function MetaTagsFindingsCard({ result }: { result: Partial<FetchMetaTags
         </p>
       )}
 
-      {typeof result.url === 'string' && <SeoSuggestions url={result.url} />}
+      {typeof result.url === 'string' &&
+        (hasSuggestionBasis(result.tags) ? (
+          <SeoSuggestions url={result.url} />
+        ) : (
+          <p className="border-t border-[#1D2230] px-3 py-2 text-xs text-[#8891A3]">
+            No title or meta description was found, so AI suggestions aren&rsquo;t available for
+            this page. Write a first draft yourself, then audit again to generate suggestions.
+          </p>
+        ))}
     </div>
+  );
+}
+
+/**
+ * Suggestions need at least a title or a description to build on; with neither, the
+ * model could only invent text, so the action is replaced by an explanation. A result
+ * that carries no `tags` object at all keeps the previous behaviour (action shown).
+ */
+function hasSuggestionBasis(tags: FetchMetaTagsResult['tags'] | undefined): boolean {
+  if (!tags || typeof tags !== 'object') return true;
+  return [tags.title, tags.description].some(
+    (value) => typeof value === 'string' && value.trim() !== '',
   );
 }
 

@@ -238,10 +238,17 @@ instances, not a generic "AI helped write code" claim:
   is possible from the sandboxed environment this was built in (no
   internet access beyond a fixed package-registry allowlist, no way to
   authenticate to Vercel). See "Deploying this" below for the exact steps.
-- **Playwright's one e2e spec is written but never executed** — the same
-  sandbox has no installable Chromium (`npx playwright install chromium`
-  fails with a 403 against a CDN not on the allowlist, confirmed by
-  trying). Type-checks cleanly; genuinely unrun.
+- **Playwright's one e2e spec runs in CI, not in the authoring sandbox** —
+  `.github/workflows/test.yml` installs Chromium, builds the app and runs
+  `tests/e2e/audit-chat.spec.ts` on every push to `main`, so the Actions run
+  history is the evidence for it. That sandbox could not install Chromium
+  (`npx playwright install chromium` fails with a 403 against a CDN not on
+  the allowlist, confirmed by trying), which is why no local run happened
+  while it was built. The provider key comes from the repository secrets
+  `GOOGLE_GENERATIVE_AI_API_KEY` and `GEMINI_MODEL`; with no secret set the
+  spec exercises the designed "audit service isn't configured" banner
+  instead of a live audit, and tolerates the single 503 the browser logs for
+  it.
 - **WAVE and a real keyboard-only pass**: WAVE was run once by the human
   (0 errors, 6 contrast errors, 1 small-text alert) and every flagged
   element was traced to a real cause and fixed — but no confirmation

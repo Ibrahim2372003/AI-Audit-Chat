@@ -22,6 +22,12 @@ jobs:
     name: Playwright (primary flow)
     runs-on: ubuntu-latest
     needs: unit
+    env:
+      # Optional. With no repository secret these are empty strings, which the
+      # app reports as an unconfigured provider (a designed 503 the spec
+      # tolerates) rather than crashing the run.
+      GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,9 +42,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
-          path: playwright-report/
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
           retention-days: 14
+          if-no-files-found: ignore
 
   # Branch protection on `main` should require both jobs above as status
   # checks, so a red run blocks the merge button rather than just showing

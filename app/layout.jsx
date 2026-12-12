@@ -1,29 +1,29 @@
-import './globals.css';
+import "./globals.css";
 
-const siteUrl = 'https://ai-audit-chat.vercel.app';
-const description = 'Paste a URL or page content and get a streamed SEO audit.';
+const siteUrl = "https://ai-audit-chat.vercel.app";
+const description = "Paste a URL or page content and get a streamed SEO audit.";
 const cardAlt =
-  'SEO Audit Chat: a pasted URL scored 78 out of 100 with the checks to fix first.';
+  "SEO Audit Chat: a pasted URL scored 78 out of 100 with the checks to fix first.";
 
 export const metadata = {
   metadataBase: new URL(siteUrl),
-  title: 'SEO Audit — Chat',
+  title: "SEO Audit — Chat",
   description,
   alternates: {
-    canonical: '/',
+    canonical: "/",
   },
   openGraph: {
-    type: 'website',
-    url: '/',
-    title: 'SEO Audit — Chat',
+    type: "website",
+    url: "/",
+    title: "SEO Audit — Chat",
     description,
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: cardAlt }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: cardAlt }],
   },
   twitter: {
-    card: 'summary_large_image',
-    title: 'SEO Audit — Chat',
+    card: "summary_large_image",
+    title: "SEO Audit — Chat",
     description,
-    images: [{ url: '/og.png', alt: cardAlt }],
+    images: [{ url: "/og.png", alt: cardAlt }],
   },
 };
 

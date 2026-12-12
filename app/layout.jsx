@@ -15,7 +15,6 @@ export const metadata = {
   openGraph: {
     type: "website",
     url: "/",
-    siteName: "SEO Audit Chat",
     title: "SEO Audit — Chat",
     description,
     images: [{ url: "/og.png", width: 1200, height: 630, alt: cardAlt }],

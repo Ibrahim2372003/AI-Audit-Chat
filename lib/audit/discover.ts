@@ -20,12 +20,13 @@ export type { Discovery, DiscoverySource, ExcludedPage, ExclusionReason } from '
  * One serverless request cannot crawl ten pages: fetching and scoring them
  * takes longer than the function is allowed to run. So discovery is its own
  * small step that only reads text (a sitemap, robots.txt, or the homepage's
- * own links) and returns a short, ranked list. The browser then audits each
- * page through /api/audit, a few at a time.
+ * own links) and returns a bounded, ranked list. The browser shows the full
+ * list so the user can choose pages, then audits selected pages through
+ * /api/site-audit, a few at a time.
  *
- * The list is capped on purpose. A site with 5,000 URLs is not "audited" by
- * reading ten of them, so the report says which pages were read and why the
- * others were left out instead of implying it covered everything.
+ * The number of sitemap entries and homepage links read is bounded for safety.
+ * The page audit count is separately capped at ten; the report identifies
+ * which discovered pages were selected and which were left out.
  */
 
 
@@ -43,7 +44,7 @@ export type DiscoverDeps = {
   fetchText?: (url: string) => Promise<{ text: string; finalUrl: string }>;
 };
 
-const MAX_EXCLUDED_LISTED = 40;
+const MAX_EXCLUDED_LISTED = MAX_LOCS * MAX_CHILD_SITEMAPS;
 
 /** Paths that are never worth auditing: nothing to score, or behind a sign-in. */
 const BLOCKED_PATH = /(^|\/)(wp-admin|wp-login\.php|wp-json|admin|login|signin|sign-in|logout|account|cart|checkout|basket|search|feed|rss|cdn-cgi|api)(\/|$)/i;
@@ -374,13 +375,10 @@ export async function discoverSite(rawUrl: string, deps: DiscoverDeps = {}): Pro
     return a.localeCompare(b);
   });
 
-  const urls = kept.slice(0, MAX_PAGES);
-  for (const over of kept.slice(MAX_PAGES)) note('beyond-cap', over);
+  const urls = kept;
 
   if (kept.length > MAX_PAGES) {
-    notes.push(
-      `${kept.length} pages were found and the first ${MAX_PAGES} were audited, so this report covers part of the site.`,
-    );
+    notes.push(`${kept.length} eligible pages were found; choose up to ${MAX_PAGES} to audit.`);
   }
 
   return {

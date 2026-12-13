@@ -57,6 +57,8 @@ export type SiteReport = {
   audited: number;
   /** Pages that could not be read. */
   failed: number;
+  /** Candidate URLs not audited, including exclusions and pages not selected. */
+  notAuditedCount: number;
   /** Mean of the scores that exist, rounded; null when no page answered. */
   siteScore: number | null;
   scoreLow: number | null;
@@ -193,6 +195,7 @@ export function buildSiteReport({
     generatedAt: generatedAt ?? new Date().toISOString(),
     audited,
     failed,
+    notAuditedCount: Math.max(0, discovery.considered - outcomes.length + Object.values(discovery.excludedCounts).reduce((sum, value) => sum + (value ?? 0), 0)),
     siteScore,
     scoreLow: scores.length ? Math.min(...scores) : null,
     scoreHigh: scores.length ? Math.max(...scores) : null,

@@ -15,7 +15,9 @@ type Audit = Awaited<ReturnType<typeof runFetchMetaTags>>;
 
 const audit: Audit = {
   url: 'https://example.com/products/widget?campaign=private',
+  finalUrl: 'https://example.com/products/widget',
   fetchedAt: '2026-10-25T00:00:00.000Z',
+  truncated: false,
   tags: {
     title: 'Widget | Example',
     description: 'A useful widget for everyday tasks.',

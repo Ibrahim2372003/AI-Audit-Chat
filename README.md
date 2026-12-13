@@ -1,42 +1,40 @@
-# Audit Chat — AI-powered SEO audit assistant
+# Audit Chat — instant SEO page audit, plus an audit assistant
 
-A streaming AI chat that audits a webpage's SEO fundamentals — paste in a
-title tag, meta description, headings, and body copy (or a full HTML
-blob), and it calls a tool to score and structure the findings, then
-explains them in plain language. Built as a FlyRank internship capstone
-(FE2 track).
+Paste a public page URL and get a structured SEO report back: a 0–100 score,
+the checks behind it, and a prioritised list of what to fix with the exact
+HTML to paste in. One click rechecks the same page. The streaming AI chat that
+can talk the findings through is still there, at `/audit-chat`.
 
-**Production URL:** _not yet deployed — see "Deploying this" below for
-exactly what's left._
+Built as a FlyRank internship capstone (FE2 track).
+
+**Production URL:** https://ai-audit-chat.vercel.app
 
 ## Screenshots
 
-Not included. The environment this project was iterated in has no
-installable browser (confirmed repeatedly across this project's build —
-`apt-get install chromium-browser` pulls in `snapd`, which 404s against
-that sandbox's package mirror), so no real screenshot could be captured
-honestly. Once deployed, replace this section with 2–3 real screenshots:
-the empty state (shader hero + headline), a completed audit (findings
-table), and the error/retry state.
+Not committed to the repo: the deployed site at
+https://ai-audit-chat.vercel.app is the reference, and a report on
+`https://example.com` (a page that genuinely scores 20/100) shows the whole
+flow in one screen.
 
 ## What it actually does
 
-1. You describe a page (or paste real HTML/meta content) in the chat.
-2. The model calls a `fetchMetaTags`-style tool that extracts and scores
-   SEO signals — title, meta description, canonical, Open Graph, Twitter
-   card, robots — against a small fixed checklist (0–100 score).
-3. Results render as a real component (a score badge + pass/fail table),
-   not a JSON dump.
-4. The model adds plain-language interpretation on top, not a repeat of
-   the raw data.
-5. Each audit includes an optional AI metadata-suggestions action. It safely
-   fetches the page again, uses extracted title, description, and audit
-   findings to generate validated suggestions, and offers copy buttons
-   without editing or publishing the website.
-6. If you ask about a URL already audited this conversation, a
-   `confirmRescan` tool asks for explicit confirmation before re-running
-   it — a deliberate user-interaction tool (no server `execute`; the
-   client resolves it).
+1. You paste a URL on the homepage. No sign-in, no API key, no model call.
+2. The server fetches the page and extracts the SEO-relevant tags — title,
+   meta description, canonical, robots, Open Graph, Twitter card — then scores
+   them out of 100 against a fixed checklist.
+3. The report orders the fixes by what to do first: severity, then what is
+   worth more of the score. Each one carries the snippet to paste and a copy
+   button. Checks the score does not count (title length, a `noindex` robots
+   tag) are labelled **Not scored**, so an advisory check is never dressed up
+   as a hard rule.
+4. **Recheck this page** runs the same audit again on the same URL.
+5. Everything the report says about the page comes from the HTML the server
+   returned. If the URL redirected, or the page was bigger than the 2 MB cap,
+   the report says so above the fixes instead of quietly reporting on
+   something else.
+6. The chat at `/audit-chat` uses the same audit runner and adds plain-language
+   interpretation, plus an optional AI metadata-suggestion action. The chat
+   needs a provider key; the homepage report does not.
 
 ## Run it locally
 
@@ -44,9 +42,12 @@ table), and the error/retry state.
 git clone <your-repo-url>
 cd audit-chat
 npm install
-cp .env.example .env.local   # then fill in GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL
+cp .env.example .env.local   # only needed for the chat; see below
 npm run dev                  # http://localhost:3000
 ```
+
+The homepage report works with **no environment variables at all**. Only the
+chat and the AI suggestions need a provider.
 
 ### AI provider setup (Gemini, no paid credits required for development)
 
@@ -79,81 +80,100 @@ never logs keys, headers, or request bodies.
 
 ```bash
 npm test            # Vitest + React Testing Library
-npx tsc --noEmit     # TypeScript, strict-enough project config
-npm run build        # production build (Next.js/Turbopack)
-npm run test:e2e     # Playwright — see "Known gaps" below
+npx tsc --noEmit    # TypeScript
+npm run build       # production build (Next.js)
+npm run test:e2e    # Playwright: the chat flow, the homepage flow, form states, recheck
 ```
+
+The Playwright suite runs in CI on every push (`.github/workflows/test.yml`
+installs Chromium, builds, and starts the app). It covers the chat end to end
+against the real route, and the homepage against a stubbed `/api/audit` so the
+UI tests do not depend on an external website being up.
 
 ## Environment variables
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `AI_PROVIDER` | No | `google` (default) or `anthropic`. |
+| `AI_PROVIDER` | No | `google` (default) or `anthropic`. Chat and suggestions only. |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | Yes, for `google` | Gemini API key from Google AI Studio. Server-side only. |
 | `GEMINI_MODEL` | Yes, for `google` | Gemini model ID. No built-in default on purpose: use one confirmed in your AI Studio account. |
 | `ANTHROPIC_API_KEY` | Yes, for `anthropic` | Calls Claude via `@ai-sdk/anthropic`. Requires prepaid credits. |
 | `ANTHROPIC_MODEL` | No | Defaults to `claude-sonnet-4-6`. |
-| `NODE_ENV` | No — set automatically | Next.js sets this itself (`development`/`production`). The route checks it to disable the `?sabotage=` manual-QA switch outside development. |
+| `NODE_ENV` | No — set automatically | Next.js sets this itself (`development`/`production`). The chat route checks it to disable the `?sabotage=` manual-QA switch outside development. |
 
-With a missing key or model, `/api/audit-chat` returns a 503 and the UI
-shows a designed error banner, not a crash. `.env.example` lists these
-variables with placeholders only.
+With a missing key or model, `/api/audit-chat` returns a 503 and the chat shows
+a designed error banner, not a crash. `POST /api/audit` never reads these.
 
 ## Architecture overview
 
 ```
 app/
-  page.jsx                    the live entry point — chat UI, inlined
-  api/audit-chat/route.ts     POST handler: rate limit → validate → stream
+  page.jsx                     homepage: URL form + report (no model call)
+  audit-chat/page.jsx          the chat, at its own route
+  api/audit/route.ts           POST { url } -> scored report + action list
+  api/audit-chat/route.ts      POST chat: rate limit -> validate -> stream
   api/seo-suggestions/route.ts rate-limited, safe-fetch-backed suggestion endpoint
-  error.tsx, audit-chat/error.tsx   route-level error boundaries
+  layout.jsx, error.tsx, audit-chat/error.tsx   shell and route error boundaries
 components/
-  chat/AuditChat.tsx           a parallel copy of page.jsx's UI (see note)
-  chat/EmptyState.jsx          empty-state content, wraps the shader hero
+  audit/AuditForm.tsx          URL form: validation, bare-domain normalising, busy state
+  audit/AuditReport.tsx        score header, priority list, recheck
+  audit/ActionList.tsx         one card per fix, with the snippet and copy button
+  audit/CopyButton.tsx         clipboard with a visible fallback when refused
+  chat/AuditChat.tsx           the chat UI (rendered by app/audit-chat/page.jsx)
   chat/tool-parts/             typed renderers for each tool-call state
+  chat/tool-parts/MetaTagsFindingsCard.tsx  the pass/fail table, reused by the report
   hero/ShaderHero.tsx          raw WebGL fragment shader hero
-  ChatErrorBanner.tsx, AuditSkeleton.tsx, forms/UrlInputForm.tsx
 lib/
+  audit/run-audit.ts           the one place a URL is fetched, parsed and scored
+  audit/report.ts              score + findings -> prioritised action list (no scoring)
+  ai/tools/fetch-meta-tags.ts  the chat's tool, a thin wrapper over run-audit
   ai/model.ts                  provider/model selection (server-side env)
   ai/errors.ts                 provider-error classification + safe client codes
   ai/seo-suggestions.ts        audit-backed structured suggestion generation
-  ai/tools/                    fetchMetaTags, confirmRescan tool definitions
   security/                    rate-limit.ts, validate-input.ts, ssrf.ts (destination policy),
                                safe-fetch.ts (guarded fetch), site-fetch-error.ts (typed errors)
-tests, .github/workflows/test.yml
+tests/e2e/                     Playwright: audit-chat.spec.ts, homepage-audit.spec.ts
 ```
 
 **Stack**: Next.js (App Router) + the Vercel AI SDK (`ai`, `@ai-sdk/react`,
-`@ai-sdk/google`, `@ai-sdk/anthropic`) for streaming tool-calling chat, Tailwind for
-styling, Vitest + React Testing Library + axe-core for tests, Playwright
-for the one e2e spec, raw WebGL (no Three.js) for the hero.
+`@ai-sdk/google`, `@ai-sdk/anthropic`) for the streaming chat, Tailwind for
+styling, Vitest + React Testing Library + axe-core for tests, Playwright for
+end-to-end, raw WebGL (no Three.js) for the hero.
 
-**Note on the duplicate file**: `app/page.jsx` and
-`components/chat/AuditChat.tsx` are near-identical implementations of the
-same chat UI. `page.jsx` is what actually renders at `/`; `AuditChat.tsx`
-is what the test suite imports and is otherwise dead code today. This was
-flagged, not resolved, across several rounds of this project — worth
-picking one and deleting the other before a real production push.
+**Why the report and the chat share a runner.** `lib/audit/run-audit.ts` is the
+only code that fetches a page. `lib/ai/tools/fetch-meta-tags.ts` (what the model
+calls) and `app/api/audit/route.ts` (what the homepage calls) both delegate to
+it, so a change to fetching, extraction or scoring cannot land in one path and
+miss the other. `lib/audit/report.ts` is deliberately separate from scoring: the
+score is a presence checklist with fixed weights, the action list also carries
+things the score ignores, and every action records which of the two it came
+from.
 
 ## Decisions worth explaining
 
+- **The audit does not touch a model.** The score, the findings and the action
+  list are deterministic functions of the fetched HTML. That is why the
+  homepage works with no key configured, why it cannot be rate-limited by a
+  provider, and why the same page always produces the same report. The AI is an
+  optional extra on the chat and suggestions paths, never a dependency of the
+  report.
 - **Raw WebGL for the shader hero, not Three.js/R3F.** The hero is one
-  fullscreen fragment shader with three uniforms — Three.js's scene
-  graph, camera, and renderer abstractions would add real bundle weight
-  for something this doesn't need. Zero new dependencies for it.
-- **In-memory rate limiting, not a Redis-backed service.** Deliberately
-  the minimal, dependency-free option: works within a warm serverless
-  instance (stops a casual abuse loop from one IP), but doesn't
-  coordinate across cold starts or multiple instances. Documented as a
-  real limitation in `lib/security/rate-limit.ts`, not oversold — the
-  standard upgrade path (`@upstash/ratelimit`) is a deliberate non-goal
-  for a capstone at this scale.
-- **Accessibility fixes driven by real math, not guesswork.** Contrast
-  ratios were computed with the actual WCAG relative-luminance formula
-  before any color was chosen (see the project's `AUDIT.md` for the full
-  before/after) — including catching a real bug where one component used
-  an entirely different, mismatched light-theme color palette left over
-  from an earlier draft, rendering a heading at a 1.07 contrast ratio
+  fullscreen fragment shader with three uniforms — Three.js's scene graph,
+  camera, and renderer abstractions would add real bundle weight for something
+  this doesn't need. Zero new dependencies for it.
+- **In-memory rate limiting, not a Redis-backed service.** Deliberately the
+  minimal, dependency-free option: works within a warm serverless instance
+  (stops a casual abuse loop from one IP), but doesn't coordinate across cold
+  starts or multiple instances. Documented as a real limitation in
+  `lib/security/rate-limit.ts`, not oversold — the standard upgrade path
+  (`@upstash/ratelimit`) is a deliberate non-goal at this scale. Both POST
+  routes use the same limiter and the same 20-per-hour ceiling, in separate
+  buckets, so a report does not spend the chat's budget.
+- **Accessibility fixes driven by real math, not guesswork.** Contrast ratios
+  were computed with the actual WCAG relative-luminance formula before any
+  color was chosen (see `AUDIT.md`) — including catching a real bug where one
+  component used an entirely different, mismatched light-theme palette left
+  over from an earlier draft, rendering a heading at a 1.07 contrast ratio
   (effectively invisible) until it was found and fixed.
 
 ## How AI tools built this — specifics, not platitudes
@@ -192,100 +212,76 @@ instances, not a generic "AI helped write code" claim:
   frame rate, WAVE's specific flagged elements beyond the totals given —
   this document says so instead of implying otherwise.
 
-## Production hygiene (this round)
+## Production hygiene
 
-- **Rate limiting**: `lib/security/rate-limit.ts` — 20 requests/hour per
-  client IP (`x-forwarded-for`), in-memory, checked before the request
-  body is even parsed.
-- **Input caps**: `lib/security/validate-input.ts` — max 40 messages per
-  conversation, max 4,000 characters per message part. Both return a 400
-  before the model is ever called.
-- **`maxDuration = 30`** on the streaming route — comfortably under
-  Vercel Hobby's 60s ceiling, generous enough for a real audit turn.
-- Both are genuinely wired into `app/api/audit-chat/route.ts` and covered
-  by real tests (`lib/security/__tests__/`), not just described here.
+- **Rate limiting**: `lib/security/rate-limit.ts` — 20 requests/hour per client
+  IP (`x-forwarded-for`), in-memory, checked before the request body is parsed.
+  Applied to `/api/audit`, `/api/audit-chat` and `/api/seo-suggestions`.
+- **Input caps**: `lib/security/validate-input.ts` for chat messages (40
+  messages, 4,000 characters per part); a 2,048-character URL cap on
+  `/api/audit`. Both reject before any fetch or model call.
+- **No diagnostic leakage**: site-fetch failures return a typed code and a
+  fixed user-safe message. Resolved addresses, ports, status details and raw
+  network text stay in server logs.
+- Both are wired into the routes and covered by real tests
+  (`lib/security/__tests__/`, `app/api/audit/__tests__/`), not just described
+  here.
 
 ## Known gaps — stated plainly, not smoothed over
 
-- **SSRF protection for `fetchMetaTags` is implemented but not a guarantee,
-  and the app should not be called production-safe.** Fetches go through
+- **SSRF protection is defence in depth, not a guarantee, and this should not
+  be called production-safe for untrusted traffic.** Fetches go through
   `lib/security/safe-fetch.ts`: http/https only, ports 80/443 only, no
   credentials in URLs, private/loopback/link-local/CGNAT/multicast/reserved
-  IPv4 and IPv6 ranges blocked (including IPv4-mapped/NAT64/6to4 forms),
-  and the destination address is validated **at connect time** (so a DNS
-  answer that changes between check and connection cannot bypass it).
-  Redirects are followed manually (max 5) and each hop is re-validated.
-  There is an 8 s total deadline, a 2 MiB decoded-body cap (bodies are
-  truncated, not rejected, because the tags we parse are near the top), and
-  the existing 2xx and `text/html` checks. Website failures use a typed
-  `SiteFetchError` and are kept separate from AI-provider errors. Limits
-  that remain: no outbound allow-list or egress proxy, so protection relies
-  on this application-level check; only the standard ports are allowed (so
-  sites on other ports can't be audited); IP-range lists are maintained by
-  hand and need review as standards change; the in-memory rate limit is
-  per-instance only (see above) and the endpoint has no authentication;
-  the guard has been exercised by local-socket tests, not against a real
-  hostile DNS server. Treat it as defence in depth, and review before
-  exposing a deployment to untrusted users.
-- **Gemini integration:** reported working in the developer's local manual
-  tests (several sites and an invalid URL). It has not been verified in a
-  deployed environment.
-
-- **No live production URL yet.** Deploying this needs a Vercel account
-  (or equivalent) connected to the repo, the provider variables above
-  (`GOOGLE_GENERATIVE_AI_API_KEY` and `GEMINI_MODEL`) set as production
-  environment variables, and a deploy triggered — none of which
-  is possible from the sandboxed environment this was built in (no
-  internet access beyond a fixed package-registry allowlist, no way to
-  authenticate to Vercel). See "Deploying this" below for the exact steps.
-- **Playwright's one e2e spec runs in CI, not in the authoring sandbox** —
-  `.github/workflows/test.yml` installs Chromium, builds the app and runs
-  `tests/e2e/audit-chat.spec.ts` on every push to `main`, so the Actions run
-  history is the evidence for it. That sandbox could not install Chromium
-  (`npx playwright install chromium` fails with a 403 against a CDN not on
-  the allowlist, confirmed by trying), which is why no local run happened
-  while it was built. The provider key comes from the repository secrets
-  `GOOGLE_GENERATIVE_AI_API_KEY` and `GEMINI_MODEL`; with no secret set the
-  spec exercises the designed "audit service isn't configured" banner
-  instead of a live audit, and tolerates the single 503 the browser logs for
-  it.
+  IPv4 and IPv6 ranges blocked (including IPv4-mapped/NAT64/6to4 forms), and
+  the destination address is validated **at connect time** (so a DNS answer
+  that changes between check and connection cannot bypass it). Redirects are
+  followed manually (max 5) and each hop is re-validated. There is an 8 s total
+  deadline, a 2 MiB decoded-body cap (bodies are truncated, not rejected,
+  because the tags we parse are near the top), and 2xx plus `text/html` checks.
+  Limits that remain: no outbound allow-list or egress proxy, so protection
+  relies on this application-level check; only the standard ports are allowed;
+  IP-range lists are maintained by hand and need review as standards change;
+  the in-memory rate limit is per-instance only and the endpoints have no
+  authentication; the guard has been exercised by local-socket tests, not
+  against a real hostile DNS server.
+- **Only server-rendered HTML is checked.** Tags added by JavaScript and the
+  `X-Robots-Tag` HTTP header are invisible to this tool. A page that builds its
+  head in the browser can look emptier here than it really is, and the report
+  says so rather than implying the tags are missing from the live page.
+- **The checklist is small and fixed**: six presence checks plus title length
+  and robots directives. It is not a crawl, it does not check content quality,
+  internal linking, Core Web Vitals or indexing status, and a high score is not
+  a ranking promise.
+- **No persistence.** Reports are not stored, there is no history and no
+  compare-to-last-time. That is phase 2, not an oversight.
 - **WAVE and a real keyboard-only pass**: WAVE was run once by the human
-  (0 errors, 6 contrast errors, 1 small-text alert) and every flagged
-  element was traced to a real cause and fixed — but no confirmation
-  re-run has happened yet. The manual keyboard walkthrough described in
-  `AUDIT.md` has not been performed.
-- **Real device frame-rate for the shader hero** was never measured —
-  only the code-level mitigations (capped DPR, pause-on-hidden,
-  reduced-motion fallback) are verified, not an actual FPS number from a
-  phone.
-- **The duplicate `AuditChat.tsx`/`page.jsx` file** (see Architecture
-  above) should be resolved before this is genuinely production-clean —
-  right now a fix applied to one and not the other is a real drift risk,
-  mitigated so far only by manually diffing them after each change.
+  (0 errors, 6 contrast errors, 1 small-text alert) and every flagged element
+  was traced to a real cause and fixed — but no confirmation re-run has
+  happened yet. The manual keyboard walkthrough described in `AUDIT.md` has not
+  been performed.
+- **Real device frame-rate for the shader hero** was never measured — only the
+  code-level mitigations (capped DPR, pause-on-hidden, reduced-motion fallback)
+  are verified, not an actual FPS number from a phone.
+- **The Gemini chat path is verified locally, not in the deployed
+  environment** (the deployment has no provider key set), and free-tier quotas
+  change without notice.
 
-## Deploying this — exact steps
+## Deployment
 
-1. Push this repo to GitHub (or GitLab/Bitbucket).
-2. [Import the repo into Vercel](https://vercel.com/docs/deployments) —
-   framework preset auto-detects as Next.js, no config needed.
-3. In Vercel's project settings → Environment Variables, add
+Deployed on Vercel from `main`; a push to `main` builds and deploys.
+
+1. Framework preset: Next.js, no extra config.
+2. Environment variables (Production, and Preview if wanted):
    `GOOGLE_GENERATIVE_AI_API_KEY` and `GEMINI_MODEL` (or the Anthropic
-   equivalents) for the Production environment (and Preview, if you
-   want preview deployments to work too).
-4. Deploy. Vercel builds with `npm run build` automatically.
-5. Cross-browser pass: open the deployed URL in actual Chrome, Firefox,
-   Safari, and mobile Safari — this hasn't been done from this
-   environment (no browser available) and is a real remaining step, not
-   a formality.
-6. Optional: attach a custom domain under Project Settings → Domains.
+   equivalents). Optional: the homepage report works without them.
+3. `POST /api/audit` needs a Node.js runtime (it uses `node:http`/`node:dns`
+   for the guarded fetch), which the route declares explicitly.
 
 ## Git history
 
-Not cleaned as part of this round — this environment has no access to
-the project's actual git repository (only a working copy of the files was
-available), so this couldn't be done here. If the history has
-work-in-progress commits worth squashing, `git rebase -i` against
-[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-style messages (`feat:`, `fix:`, `test:`, `docs:`) is the standard
-approach — do this before the final push, since rewriting history after
-Vercel has already deployed from a branch can desync the two.
+Work-in-progress commits are worth squashing before a public release, with
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) style
+messages (`feat:`, `fix:`, `test:`, `docs:`). Do that before the final push,
+since rewriting history after Vercel has already deployed from a branch can
+desync the two.

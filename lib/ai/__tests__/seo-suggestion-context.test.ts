@@ -7,7 +7,9 @@ type Audit = Awaited<ReturnType<typeof runFetchMetaTags>>;
 function makeAudit(overrides: Partial<Audit> = {}): Audit {
   return {
     url: 'https://example.com/products/widget',
+    finalUrl: 'https://example.com/products/widget',
     fetchedAt: '2026-10-25T00:00:00.000Z',
+    truncated: false,
     tags: {
       title: 'Widget | Example',
       description: 'A useful widget for everyday tasks.',

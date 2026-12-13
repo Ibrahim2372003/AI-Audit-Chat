@@ -49,10 +49,7 @@ type Props = {
 export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
   const [openPages, setOpenPages] = useState<Record<string, boolean>>({});
   const excludedCount = report.excluded.reduce((sum, item) => sum + 1, 0);
-  const countedExclusions = Object.values(report.excludedCounts).reduce(
-    (sum, value) => sum + (value ?? 0),
-    0,
-  );
+  const notAuditedCount = report.notAuditedCount;
 
   return (
     <section aria-labelledby="site-report-heading" className="mt-8">
@@ -65,7 +62,7 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
           <p className="text-[11px] font-medium uppercase tracking-wide text-[#8891A3]">Site audited</p>
           <p className="mt-1 break-all font-mono text-sm text-[#E7E9EE]">{report.origin}</p>
           <p className="mt-1 text-xs text-[#8891A3]">
-            {report.audited === 1 ? '1 page read' : `${report.audited} pages read`}
+            {report.pages.length === 1 ? '1 page checked' : `${report.pages.length} pages checked`}
             {report.failed > 0 ? `, ${report.failed} failed` : ''}
             {report.sourceLabel ? `, from ${report.sourceLabel}` : ''}
           </p>
@@ -268,10 +265,10 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
         </table>
       </div>
 
-      {countedExclusions > 0 && (
+      {notAuditedCount > 0 && (
         <details className="mt-6 rounded-lg border border-[#262B36] bg-[#12151C] px-4 py-3">
           <summary className="cursor-pointer text-sm font-semibold text-[#E7E9EE]">
-            {countedExclusions} {countedExclusions === 1 ? 'page was' : 'pages were'} not audited
+            {notAuditedCount} {notAuditedCount === 1 ? 'page was' : 'pages were'} not audited
           </summary>
           <ul aria-label="Excluded pages" className="mt-3 space-y-1">
             {report.excluded.map((item) => (
@@ -282,9 +279,9 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
               </li>
             ))}
           </ul>
-          {excludedCount < countedExclusions && (
+          {excludedCount < notAuditedCount && (
             <p className="mt-2 text-[11px] text-[#8891A3]">
-              Listing the first {excludedCount} of {countedExclusions}.
+              Listing {excludedCount} pages with reasons; some eligible pages may be collapsed.
             </p>
           )}
         </details>
@@ -300,7 +297,7 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
           {rechecking ? 'Rechecking the site…' : 'Recheck this site'}
         </button>
         <p className="text-xs text-[#8891A3]">
-          Nothing is stored. Each page counts as one audit against the hourly limit of 20.
+          Nothing is stored. Each page counts against the site-page audit limit of 100 per hour.
         </p>
       </div>
     </section>

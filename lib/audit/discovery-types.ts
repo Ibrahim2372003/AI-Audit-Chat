@@ -23,7 +23,8 @@ export type ExclusionReason =
   | 'not-a-page'
   | 'blocked-path'
   | 'invalid'
-  | 'beyond-cap';
+  | 'beyond-cap'
+  | 'not-selected';
 
 /** What each exclusion reason means, in the words the report shows. */
 export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
@@ -33,6 +34,7 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
   'blocked-path': 'a path this tool skips (login, cart, search, admin)',
   invalid: 'not a valid http(s) URL',
   'beyond-cap': `past the ${MAX_PAGES}-page limit`,
+  'not-selected': 'not selected for this scan',
 };
 
 export type ExcludedPage = { url: string; reason: ExclusionReason };
@@ -43,9 +45,9 @@ export type Discovery = {
   origin: string;
   /** Where the candidate list came from; null when nothing could be read. */
   source: DiscoverySource | null;
-  /** Normalised, de-duplicated, ranked, at most MAX_PAGES. */
+  /** All normalised, de-duplicated and ranked eligible pages (discovery input is bounded). */
   urls: string[];
-  /** Every candidate that was not audited, with the reason, capped for size. */
+  /** Every candidate that was not selected or eligible for audit, with its reason. */
   excluded: ExcludedPage[];
   /** How many exclusions there were per reason, including ones past the list cap. */
   excludedCounts: Partial<Record<ExclusionReason, number>>;

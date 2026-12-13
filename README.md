@@ -40,10 +40,11 @@ flow in one screen.
 7. `/site` audits a whole site in two steps. `POST /api/site` only *finds* the
    pages: it reads `/sitemap.xml`, follows a sitemap index (first 3 child
    sitemaps), falls back to a sitemap declared in `robots.txt`, and finally to
-   the links on the homepage. It returns at most 10 normalised, de-duplicated
-   URLs, ranked shallowest first, with a stated reason for every page it left
-   out. The browser then audits each page through `POST /api/audit`, three at a
-   time, and assembles one report:
+   the links on the homepage. It returns the full normalised, de-duplicated
+   page list (ranked shallowest first). Choose up to 10 pages, with the first
+   ten selected by default. The browser audits selected pages through
+   `POST /api/site-audit`, six at a time, and assembles one report. Progress
+   shows each page's state and a rough time estimate based on completed pages:
    - a site score (the mean of the pages that answered, rounded),
    - a table of every audited page with its score and fix count, each row
      expandable to that page's own fix list,
@@ -188,22 +189,22 @@ from.
 - **Site mode is two requests, not one crawl.** A serverless function cannot
   fetch and score ten pages inside its time limit, so `POST /api/site` only
   discovers the pages and the browser audits them through the existing
-  `POST /api/audit`, three at a time. That keeps one code path for scoring,
+  `POST /api/site-audit`, six at a time. That keeps one code path for scoring,
   keeps a slow page from timing out the whole scan, and makes a per-page
   failure a row in the report instead of a dead request. The cost is honest and
-  visible: a site scan is up to 10 audits against the hourly limit, and the
-  report says how many pages it read.
+  visible: a site scan is up to 10 page audits, and the report says how many pages it read.
 - **The site score only covers pages that answered.** A failed page is shown as
   failed and excluded from the mean, not counted as a zero, because "3 of 10
   pages 404'd" is information the average would destroy.
 - **In-memory rate limiting, not a Redis-backed service.** Deliberately the
   minimal, dependency-free option: works within a warm serverless instance
   (stops a casual abuse loop from one IP), but doesn't coordinate across cold
-  starts or multiple instances. Documented as a real limitation in
-  `lib/security/rate-limit.ts`, not oversold — the standard upgrade path
-  (`@upstash/ratelimit`) is a deliberate non-goal at this scale. Both POST
-  routes use the same limiter and the same 20-per-hour ceiling, in separate
-  buckets, so a report does not spend the chat's budget.
+  starts or multiple instances. Defaults are 20 chat and suggestions requests,
+  30 single-page audits, 100 site-page audits, and 10 site-discovery requests
+  per hour. Set
+  `AUDIT_PAGE_RATE_LIMIT_PER_HOUR`, `SITE_PAGE_AUDIT_RATE_LIMIT_PER_HOUR`, and
+  `SITE_DISCOVERY_RATE_LIMIT_PER_HOUR` to tune them. A 429 identifies its bucket
+  and reset time.
 - **Accessibility fixes driven by real math, not guesswork.** Contrast ratios
   were computed with the actual WCAG relative-luminance formula before any
   color was chosen (see `AUDIT.md`) — including catching a real bug where one
@@ -249,14 +250,12 @@ instances, not a generic "AI helped write code" claim:
 
 ## Production hygiene
 
-- **Rate limiting**: `lib/security/rate-limit.ts` — 20 requests/hour per client
-  IP (`x-forwarded-for`), in-memory, checked before the request body is parsed.
-  Applied to `/api/audit`, `/api/audit-chat`, `/api/seo-suggestions` and
-  `/api/site` (the site scan has its own bucket, so it does not spend the page
-  audits' budget).
+- **Rate limiting**: configurable hourly limits per client IP (`x-forwarded-for`),
+  in-memory, checked before the request body is parsed. Defaults: 20 chat and
+  suggestions / 30 single-page audits / 100 site-page audits / 10 site discovery.
 - **Input caps**: `lib/security/validate-input.ts` for chat messages (40
   messages, 4,000 characters per part); a 2,048-character URL cap on
-  `/api/audit` and `/api/site`. All reject before any fetch or model call.
+  `/api/audit`, `/api/site-audit` and `/api/site`. All reject before any fetch or model call.
 - **No diagnostic leakage**: site-fetch failures return a typed code and a
   fixed user-safe message. Resolved addresses, ports, status details and raw
   network text stay in server logs.

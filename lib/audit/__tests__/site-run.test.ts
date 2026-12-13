@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runSiteAudit } from '../site-run';
+import { estimateRemainingMs, formatRemainingTime, runSiteAudit } from '../site-run';
 import type { AuditReport } from '../report';
 
 function report(url: string): AuditReport {
@@ -117,6 +117,14 @@ describe('runSiteAudit', () => {
     expect(seen.sort((a, b) => a - b)).toEqual([1, 2, 3]);
   });
 
+  it('reports checking, done and failed states for each page', async () => {
+    const started: string[] = [];
+    const states: string[] = [];
+    await runSiteAudit({ urls: ['a', 'b'], concurrency: 1, audit: async (url) => { if (url === 'b') throw new Error('offline'); return report(url); }, onStart: ({ url }) => started.push(url), onProgress: ({ state }) => states.push(state) });
+    expect(started).toEqual(['a', 'b']);
+    expect(states).toEqual(['done', 'failed']);
+  });
+
   it('handles an empty list without calling anything', async () => {
     let calls = 0;
     const outcomes = await runSiteAudit({
@@ -128,5 +136,23 @@ describe('runSiteAudit', () => {
     });
     expect(outcomes).toEqual([]);
     expect(calls).toBe(0);
+  });
+});
+
+
+describe('site scan time estimate', () => {
+  it('estimates remaining wall-clock time from observed completion rate and concurrency', () => {
+    expect(estimateRemainingMs(4, 10, 20_000, 2)).toBe(30_000);
+  });
+
+  it('avoids a made-up estimate until a page completes and at completion', () => {
+    expect(estimateRemainingMs(0, 10, 0, 6)).toBeNull();
+    expect(estimateRemainingMs(10, 10, 20_000, 6)).toBeNull();
+    expect(formatRemainingTime(null)).toBe('Estimating time remaining…');
+  });
+
+  it('formats a rough remaining time without a fake progress percentage', () => {
+    expect(formatRemainingTime(61_000)).toBe('About 2 minutes remaining');
+    expect(formatRemainingTime(1)).toBe('Less than a minute remaining');
   });
 });

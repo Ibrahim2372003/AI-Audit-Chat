@@ -80,6 +80,7 @@ describe('buildSiteReport: the site score', () => {
     const site = buildSiteReport({ discovery, outcomes });
     expect(site.audited).toBe(2);
     expect(site.failed).toBe(1);
+    expect(site.notAuditedCount).toBe(2);
     expect(site.siteScore).toBe(65);
     expect(site.scoreLow).toBe(50);
     expect(site.scoreHigh).toBe(80);

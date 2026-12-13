@@ -24,9 +24,12 @@ type Bucket = { count: number; windowStart: number };
 const buckets = new Map<string, Bucket>();
 
 const WINDOW_MS = 60 * 60 * 1000; // 1 hour
-const MAX_REQUESTS_PER_WINDOW = 20;
+const DEFAULT_MAX_REQUESTS_PER_WINDOW = 20;
 
-export function rateLimit(key: string): { ok: boolean; retryAfterSeconds: number } {
+export function rateLimit(
+  key: string,
+  maxRequests = DEFAULT_MAX_REQUESTS_PER_WINDOW,
+): { ok: boolean; retryAfterSeconds: number; resetAt: string } {
   const now = Date.now();
 
   // Opportunistic cleanup: drop any bucket whose window has fully expired,
@@ -35,19 +38,20 @@ export function rateLimit(key: string): { ok: boolean; retryAfterSeconds: number
     if (now - bucket.windowStart > WINDOW_MS) buckets.delete(k);
   }
 
+  const limit = Number.isSafeInteger(maxRequests) && maxRequests > 0 ? maxRequests : DEFAULT_MAX_REQUESTS_PER_WINDOW;
   const existing = buckets.get(key);
   if (!existing || now - existing.windowStart > WINDOW_MS) {
     buckets.set(key, { count: 1, windowStart: now });
-    return { ok: true, retryAfterSeconds: 0 };
+    return { ok: true, retryAfterSeconds: 0, resetAt: new Date(now + WINDOW_MS).toISOString() };
   }
 
-  if (existing.count >= MAX_REQUESTS_PER_WINDOW) {
+  if (existing.count >= limit) {
     const retryAfterSeconds = Math.ceil((existing.windowStart + WINDOW_MS - now) / 1000);
-    return { ok: false, retryAfterSeconds };
+    return { ok: false, retryAfterSeconds, resetAt: new Date(existing.windowStart + WINDOW_MS).toISOString() };
   }
 
   existing.count += 1;
-  return { ok: true, retryAfterSeconds: 0 };
+  return { ok: true, retryAfterSeconds: 0, resetAt: new Date(existing.windowStart + WINDOW_MS).toISOString() };
 }
 
 /**

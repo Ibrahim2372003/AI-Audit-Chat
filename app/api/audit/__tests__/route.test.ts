@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { POST } from '../route';
+import { handleAudit, POST } from '../route';
+import { POST as postSiteAudit } from '../../site-audit/route';
 import { SiteFetchError } from '@/lib/security/site-fetch-error';
 import type { AuditRun } from '@/lib/audit/run-audit';
 
@@ -155,7 +156,7 @@ describe('POST /api/audit: limits', () => {
     mockedRunAudit.mockResolvedValue(RUN);
     const clientKey = `limited-${crypto.randomUUID()}`;
 
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 30; i += 1) {
       const response = await POST(request({ url: 'https://example.com/' }, clientKey));
       expect(response.status).toBe(200);
     }
@@ -164,6 +165,38 @@ describe('POST /api/audit: limits', () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get('Retry-After')).toMatch(/^\d+$/);
     expect((await limited.json()).error.code).toBe('rate_limited');
+  });
+
+  it('gives site-page audits a separate 100/hour bucket and preserves the 30/hour single-page limit', async () => {
+    mockedRunAudit.mockResolvedValue(RUN);
+    const key = `buckets-${crypto.randomUUID()}`;
+    for (let index = 0; index < 30; index += 1) {
+      expect((await POST(request({ url: 'https://example.com/' }, key))).status).toBe(200);
+    }
+    const singleLimited = await POST(request({ url: 'https://example.com/' }, key));
+    expect(singleLimited.status).toBe(429);
+    expect(singleLimited.headers.get('X-RateLimit-Bucket')).toBe('single-page-audits');
+    expect((await singleLimited.json()).error.message).toMatch(/single-page-audits.*30 per hour.*resets at/);
+    const siteRequest = () => new Request('http://localhost/api/site-audit', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': key }, body: JSON.stringify({ url: 'https://example.com/' }) });
+    for (let index = 0; index < 100; index += 1) {
+      expect((await postSiteAudit(siteRequest())).status).toBe(200);
+    }
+    const siteLimited = await postSiteAudit(siteRequest());
+    expect(siteLimited.status).toBe(429);
+    expect(siteLimited.headers.get('X-RateLimit-Bucket')).toBe('site-page-audits');
+    expect((await siteLimited.json()).error.message).toMatch(/site-page-audits.*100 per hour.*resets at/);
+  });
+
+  it('uses per-endpoint environment overrides and falls back to safe defaults', async () => {
+    mockedRunAudit.mockResolvedValue(RUN);
+    const key = `audit-env-${crypto.randomUUID()}`;
+    process.env.AUDIT_PAGE_RATE_LIMIT_PER_HOUR = '2';
+    expect((await POST(request({ url: 'https://example.com/' }, key))).status).toBe(200);
+    expect((await POST(request({ url: 'https://example.com/' }, key))).status).toBe(200);
+    const limited = await POST(request({ url: 'https://example.com/' }, key));
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.message).toMatch(/2 per hour/);
+    delete process.env.AUDIT_PAGE_RATE_LIMIT_PER_HOUR;
   });
 
   it('keeps its own bucket, so a report does not spend the chat budget', async () => {

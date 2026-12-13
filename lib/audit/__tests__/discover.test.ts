@@ -250,7 +250,7 @@ describe('discoverSite', () => {
     expect(result.urls).toEqual(['https://example.com/', 'https://example.com/docs']);
   });
 
-  it('de-duplicates and caps the list, and says why each page was left out', async () => {
+  it('de-duplicates and returns the full list so the user can choose pages', async () => {
     const many = Array.from({ length: 14 }, (_, index) => `https://example.com/page-${index + 1}`);
     const dupes = [
       'https://example.com/page-1/',
@@ -265,12 +265,12 @@ describe('discoverSite', () => {
     const { fetchText } = fakeFetch({ 'https://example.com/sitemap.xml': { text: sitemap } });
     const result = await discoverSite('https://example.com', { fetchText });
 
-    expect(result.urls).toHaveLength(MAX_PAGES);
+    expect(result.urls).toHaveLength(14);
     expect(result.excludedCounts['duplicate']).toBe(3);
     expect(result.excludedCounts['not-a-page']).toBe(1);
-    expect(result.excludedCounts['beyond-cap']).toBe(4);
+    expect(result.excludedCounts['beyond-cap']).toBeUndefined();
     expect(result.considered).toBe(18);
-    expect(result.notes.join(' ')).toContain('so this report covers part of the site');
+    expect(result.notes.join(' ')).toContain('choose up to 10 to audit');
     // Every exclusion carries a reason the UI can print.
     for (const item of result.excluded) expect(typeof item.reason).toBe('string');
   });

@@ -85,7 +85,7 @@ describe('SiteReport', () => {
   it('shows the site score and how many pages it covers', () => {
     renderReport();
     expect(screen.getByText('65/100')).toBeInTheDocument();
-    expect(screen.getByText(/2 pages read, 1 failed, from its sitemap/)).toBeInTheDocument();
+    expect(screen.getByText(/3 pages checked, 1 failed, from its sitemap/)).toBeInTheDocument();
     expect(screen.getByText('pages range 50 to 80')).toBeInTheDocument();
   });
 
@@ -148,7 +148,7 @@ describe('SiteReport', () => {
 
   it('says which pages were left out and why', () => {
     renderReport();
-    expect(screen.getByText('1 page was not audited')).toBeInTheDocument();
+    expect(screen.getByText('2 pages were not audited')).toBeInTheDocument();
     expect(screen.getByText('https://example.com/cart')).toBeInTheDocument();
     expect(screen.getByText(/a path this tool skips/)).toBeInTheDocument();
   });

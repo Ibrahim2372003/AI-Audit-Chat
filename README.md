@@ -117,9 +117,40 @@ website being up.
 | `ANTHROPIC_API_KEY` | Yes, for `anthropic` | Calls Claude via `@ai-sdk/anthropic`. Requires prepaid credits. |
 | `ANTHROPIC_MODEL` | No | Defaults to `claude-sonnet-4-6`. |
 | `NODE_ENV` | No — set automatically | Next.js sets this itself (`development`/`production`). The chat route checks it to disable the `?sabotage=` manual-QA switch outside development. |
+| `DATABASE_URL` | No | Postgres connection string (pooled, on serverless). One half of the switch that turns saved history on. |
+| `SESSION_SECRET` | No | At least 16 characters; signs the anonymous visitor cookie. The other half. |
 
 With a missing key or model, `/api/audit-chat` returns a 503 and the chat shows
 a designed error banner, not a crash. `POST /api/audit` never reads these.
+
+## Saved history (optional)
+
+With `DATABASE_URL` and `SESSION_SECRET` both set, a visitor gets their own
+saved audits and chat transcript at `/history`, keyed by a signed httpOnly
+cookie minted on their first audit. With either one missing, nothing here
+exists: audits and the chat behave exactly as they did before persistence, and
+`/history` says history is not enabled. That is deliberate, so this can ship
+before a database does.
+
+```bash
+# once, with both variables in .env.local
+npm run db:push        # creates the three tables
+```
+
+- **What is stored**: the report JSON the page rendered (so reopening it shows
+  what the visitor saw), the score, the URL, and the chat's text turns. No IP,
+  no email, no name: the cookie's random id is the whole identity.
+- **Isolation** is in the queries, not in a check afterwards. Every read in
+  `lib/db/prisma-store.ts` matches on `visitorId` in its WHERE clause, so an id
+  on its own resolves nothing; `lib/db/__tests__/prisma-store.test.ts` asserts
+  the exact arguments of each call so a later "simplification" cannot quietly
+  drop the scope.
+- **Degradation**: every function in `lib/db/history.ts` returns a value instead
+  of throwing, and gives up after 3 seconds, so a database that is slow or down
+  costs the audit nothing but its history entry. The audit response carries a
+  `history: { enabled, saved, id }` stamp the UI reads.
+- Clearing cookies loses the history; changing `SESSION_SECRET` signs everyone
+  out of theirs (the rows stay, the cookie stops verifying).
 
 ## Architecture overview
 
@@ -132,6 +163,9 @@ app/
   api/site/route.ts            POST { url } -> pages to audit, and why the rest were skipped
   api/audit-chat/route.ts      POST chat: rate limit -> validate -> stream
   api/seo-suggestions/route.ts rate-limited, safe-fetch-backed suggestion endpoint
+  api/history/audits/route.ts  POST the finished site report -> saved to the visitor's history
+  history/page.tsx             the visitor's own audits and chat transcript
+  history/[id]/page.tsx        one saved report, read back as it ran
   layout.jsx, error.tsx, audit-chat/error.tsx   shell and route error boundaries
 components/
   audit/AuditForm.tsx          URL form: validation, bare-domain normalising, busy state
@@ -157,6 +191,12 @@ lib/
   ai/seo-suggestions.ts        audit-backed structured suggestion generation
   security/                    rate-limit.ts, validate-input.ts, ssrf.ts (destination policy),
                                safe-fetch.ts (guarded fetch), site-fetch-error.ts (typed errors)
+  db/client.ts                 the Prisma singleton, and the switch that turns history on
+  db/prisma-store.ts           the only module that talks to Postgres (visitor-scoped queries)
+  db/history.ts                the app-facing API: never throws, gives up after 3 s
+  db/chat-transcript.ts        chat UI messages -> the turns worth saving
+  session/visitor-session.ts   signed httpOnly visitor cookie: sign, verify, mint
+  history/view.ts              the three states the history pages render
 tests/e2e/                     Playwright: audit-chat, homepage-audit, site-audit specs
 ```
 

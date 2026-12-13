@@ -8,18 +8,22 @@
     "node": ">=18.18"
   },
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.38",
     "@ai-sdk/google": "4.0.42",
     "@ai-sdk/react": "^4.0.67",
+    "@prisma/client": "^6.19.3",
     "ai": "^7.0.64",
     "next": "latest",
     "react": "latest",
@@ -39,6 +43,7 @@
     "axe-core": "^4.13.0",
     "jsdom": "^25.0.0",
     "postcss": "^8.4.38",
+    "prisma": "^6.19.3",
     "tailwindcss": "^3.4.4",
     "typescript": "7.0.2",
     "vitest": "^2.1.1"

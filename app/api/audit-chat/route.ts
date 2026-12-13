@@ -12,6 +12,9 @@ import {
   toClientError,
   toClientErrorText,
 } from '@/lib/ai/errors';
+import { toChatTurns } from '@/lib/db/chat-transcript';
+import { recordChatTurns } from '@/lib/db/history';
+import { ensureSession, withSessionCookie } from '@/lib/session/visitor-session';
 
 // Same schema, deliberately broken output — for testing that the UI
 // doesn't crash when a tool "succeeds" but hands back an unusable shape.
@@ -28,6 +31,8 @@ const fetchMetaTagsMalformed = tool({
 // even on the free tier, and Pro/Enterprise can raise it if a specific
 // slow-loading page needs more headroom.
 export const maxDuration = 30;
+// Prisma needs Node, not the edge runtime.
+export const runtime = 'nodejs';
 
 /**
  * Sabotage switch for manual QA — NOT a real feature, strip before shipping
@@ -135,12 +140,26 @@ export async function POST(req: Request) {
     },
   });
 
-  return result.toUIMessageStreamResponse({
+  // Minted here rather than in the page so the transcript can be saved against
+  // the same visitor the report pages use.
+  const session = ensureSession(req);
+
+  const response = result.toUIMessageStreamResponse({
     // Forwarded to the client. Tool failures arrive here too (they become the
     // tool card's errorText), so website-fetch errors are told apart from
     // provider errors: a fetch failure sends its own user-safe message; any
     // other error sends only a fixed `ai_error:<code>` token, never a raw
     // provider message, stack trace, or anything key-shaped.
     onError: (error) => toClientErrorText(error),
+    // The transcript is saved after the stream ends, and awaited so a
+    // serverless function is not torn down mid-write. recordChatTurns never
+    // throws and gives up after a few seconds, so a database that is down adds
+    // a short pause and never fails the reply.
+    onFinish: async ({ messages: all, isAborted }) => {
+      if (isAborted) return;
+      await recordChatTurns(session?.visitorId ?? null, toChatTurns(all));
+    },
   });
+
+  return withSessionCookie(response, session);
 }

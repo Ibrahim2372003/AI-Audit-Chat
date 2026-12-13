@@ -6,7 +6,8 @@ import { ActionList } from './ActionList';
 
 type Props = {
   report: AuditReportData;
-  onRecheck: () => void;
+  /** Omitted when the report is read back from history: there is no page to re-fetch there. */
+  onRecheck?: () => void;
   rechecking?: boolean;
 };
 
@@ -85,17 +86,20 @@ export function AuditReport({ report, onRecheck, rechecking = false }: Props) {
       </details>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={onRecheck}
-          disabled={rechecking}
-          className="rounded-md bg-[#7C9CFF] px-4 py-2 text-sm font-semibold text-[#12151C] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C9CFF]"
-        >
-          {rechecking ? 'Rechecking…' : 'Recheck this page'}
-        </button>
+        {onRecheck && (
+          <button
+            type="button"
+            onClick={onRecheck}
+            disabled={rechecking}
+            className="rounded-md bg-[#7C9CFF] px-4 py-2 text-sm font-semibold text-[#12151C] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C9CFF]"
+          >
+            {rechecking ? 'Rechecking…' : 'Recheck this page'}
+          </button>
+        )}
         <p className="text-xs text-[#8891A3]">
-          Audits are not saved. Rechecking fetches the page again and rebuilds
-          the report from what it returns.
+          {onRecheck
+            ? 'Rechecking fetches the page again and rebuilds the report from what it returns. Reports are saved only when history is enabled.'
+            : 'This report is stored as it ran. Recheck the page from the audit form to see it now.'}
         </p>
       </div>
     </section>

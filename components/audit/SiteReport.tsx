@@ -36,7 +36,8 @@ function ScoreBadge({ score, label }: { score: number; label: string }) {
 
 type Props = {
   report: SiteReportData;
-  onRecheck: () => void;
+  /** Omitted when the report is read back from history: there is no site to re-scan there. */
+  onRecheck?: () => void;
   rechecking?: boolean;
 };
 
@@ -290,16 +291,20 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
       )}
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={onRecheck}
-          disabled={rechecking}
-          className="rounded-md bg-[#7C9CFF] px-4 py-2 text-sm font-semibold text-[#12151C] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C9CFF]"
-        >
-          {rechecking ? 'Rechecking the site…' : 'Recheck this site'}
-        </button>
+        {onRecheck && (
+          <button
+            type="button"
+            onClick={onRecheck}
+            disabled={rechecking}
+            className="rounded-md bg-[#7C9CFF] px-4 py-2 text-sm font-semibold text-[#12151C] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7C9CFF]"
+          >
+            {rechecking ? 'Rechecking the site…' : 'Recheck this site'}
+          </button>
+        )}
         <p className="text-xs text-[#8891A3]">
-          Nothing is stored. Each page counts against the site-page audit limit of 100 per hour.
+          {onRecheck
+            ? 'Each page counts against the site-page audit limit of 100 per hour. Site reports are saved only when history is enabled.'
+            : 'This report is stored as it ran. Re-scan the site from the site form to see it now.'}
         </p>
       </div>
     </section>

@@ -1,0 +1,71 @@
+// Saved history (phase 2). Optional by design: nothing here is touched unless
+// DATABASE_URL and SESSION_SECRET are both set, so the app runs unchanged
+// without a database.
+//
+// Every model is keyed by visitorId, the id inside the signed session cookie.
+// Every query in lib/db/prisma-store.ts carries visitorId in its WHERE clause,
+// so a row is never reachable by its own id alone.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// One anonymous visitor: the id is a random UUID minted with the first signed
+/// cookie. No email, no name, nothing that identifies a person.
+model Visitor {
+  id         String   @id
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  audits   SavedAudit[]
+  messages ChatMessage[]
+
+  @@map("visitors")
+}
+
+/// One audit run: a single page, or a whole-site run whose report carries every
+/// page it read. `report` is the exact JSON the UI rendered, so reopening it
+/// from history shows what the visitor saw rather than a re-render from parts.
+model SavedAudit {
+  id        String   @id @default(cuid())
+  visitorId String
+  /// "page" or "site".
+  kind      String
+  url       String
+  finalUrl  String?
+  /// The 0-100 score: the page's own score, or the site score for a site run.
+  score     Int?
+  /// Pages scored in a site run; null for a single page.
+  pageCount Int?
+  report    Json
+  createdAt DateTime @default(now())
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@index([visitorId, createdAt(sort: Desc)])
+  @@map("saved_audits")
+}
+
+/// The chat transcript. `id` is the client's message id, so re-sending the same
+/// transcript updates rows instead of duplicating them; `seq` keeps the read
+/// order stable when two turns land in the same millisecond.
+model ChatMessage {
+  seq       Int      @id @default(autoincrement())
+  id        String
+  visitorId String
+  /// "user" or "assistant".
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+
+  @@unique([visitorId, id])
+  @@index([visitorId, seq])
+  @@map("chat_messages")
+}

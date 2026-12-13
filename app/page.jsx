@@ -19,10 +19,12 @@ export default function HomePage() {
   const [report, setReport] = useState(null);
   const [failure, setFailure] = useState(null);
   const [currentUrl, setCurrentUrl] = useState('');
+  const [history, setHistory] = useState(null);
 
   async function audit(target) {
     setCurrentUrl(target);
     setFailure(null);
+    setHistory(null);
     setPhase('loading');
 
     let response;
@@ -60,6 +62,7 @@ export default function HomePage() {
     }
 
     setReport(body);
+    setHistory(body.history ?? null);
     setPhase('ready');
   }
 
@@ -125,11 +128,25 @@ export default function HomePage() {
         )}
 
         {phase === 'ready' && report && (
-          <AuditReport
-            report={report}
-            rechecking={false}
-            onRecheck={() => void audit(report.url)}
-          />
+          <>
+            <AuditReport
+              report={report}
+              rechecking={false}
+              onRecheck={() => void audit(report.url)}
+            />
+            {history?.saved && history.id && (
+              <p className="mt-3 text-xs text-[#8891A3]">
+                Saved to your history.{' '}
+                <Link
+                  href={`/history/${history.id}`}
+                  className="text-[#7C9CFF] underline underline-offset-2"
+                >
+                  Open the saved report
+                </Link>
+                .
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -138,7 +155,7 @@ export default function HomePage() {
           Only the HTML the server sends is checked. Tags added by JavaScript,
           and the X-Robots-Tag HTTP header, are not seen, so a page that builds
           its head in the browser can look emptier here than it really is.
-          Reports are not stored.
+          Reports are saved to your own history when history is enabled.
         </p>
         <p className="mt-2 text-xs text-[#8891A3]">
           Want to ask follow-up questions about a page?{' '}
@@ -152,6 +169,12 @@ export default function HomePage() {
             Audit a whole site
           </Link>{" "}
           instead: up to 10 pages, one report.
+        </p>
+        <p className="mt-2 text-xs text-[#8891A3]">
+          <Link href="/history" className="text-[#7C9CFF] underline underline-offset-2">
+            Your saved reports
+          </Link>{' '}
+          live in this browser&rsquo;s own history.
         </p>
       </footer>
     </main>

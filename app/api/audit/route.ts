@@ -3,6 +3,8 @@ import { runAudit } from '@/lib/audit/run-audit';
 import { buildAuditReport } from '@/lib/audit/report';
 import { getClientKey, rateLimit } from '@/lib/security/rate-limit';
 import { json, STATUS_BY_CODE, siteFetchCodeOf, siteFetchMessageOf } from '@/lib/audit/http';
+import { recordPageAudit } from '@/lib/db/history';
+import { ensureSession, withSessionCookie } from '@/lib/session/visitor-session';
 
 /**
  * POST /api/audit { url } -> a structured, prioritised single-page report.
@@ -58,7 +60,20 @@ export async function handleAudit(req: Request, isSitePage = false) {
 
   try {
     const run = await runAudit(parsed.data.url);
-    return json(buildAuditReport(run), 200);
+    const report = buildAuditReport(run);
+
+    // A site run is saved once, whole, by the browser that assembles it
+    // (POST /api/history/audits); the ten page audits behind it are not ten
+    // history entries.
+    if (isSitePage) return json(report, 200);
+
+    // Saving is best effort by design. With no database configured this
+    // returns { enabled: false }, and with a database that is down it returns
+    // { saved: false } after a short budget: either way the report below is
+    // exactly what it would have been without persistence.
+    const session = ensureSession(req);
+    const history = await recordPageAudit(session?.visitorId ?? null, report);
+    return withSessionCookie(json({ ...report, history }, 200), session);
   } catch (error) {
     const code = siteFetchCodeOf(error);
     if (code) {

@@ -4,17 +4,16 @@ import { getClientKey, rateLimit } from '@/lib/security/rate-limit';
 import { json, STATUS_BY_CODE, siteFetchCodeOf, siteFetchMessageOf } from '@/lib/audit/http';
 
 /**
- * POST /api/site  { url }  ->  the pages worth auditing, and why the rest were left out.
+ * POST /api/site { url } -> the bounded list of eligible pages and exclusions.
  *
  * Discovery only: it reads a sitemap, a sitemap index, a sitemap declared in
- * robots.txt, or the homepage's own links, and returns at most ten normalised
- * URLs. It does not fetch or score any of them. The browser does that through
- * /api/audit, a few at a time, because ten page fetches in one serverless
- * request would run past the function's time limit.
+ * robots.txt, or the homepage's own links. It does not audit or score any
+ * pages. The browser lets the user choose up to ten and sends each selected
+ * page through /api/site-audit, because one serverless request cannot score
+ * ten pages inside its time limit.
  *
- * Its own rate-limit bucket, so a scan does not spend the page audits' budget:
- * one scan is one request here, and the ten page audits it leads to are what
- * count against /api/audit's limit.
+ * Its own cheap rate-limit bucket: discovery is one request here, separate
+ * from the individual site-page audits that follow.
  */
 
 export const runtime = 'nodejs';
@@ -28,12 +27,14 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const limit = rateLimit(`site:${getClientKey(req)}`);
+  const configuredLimit = Number(process.env.SITE_DISCOVERY_RATE_LIMIT_PER_HOUR);
+  const maxRequests = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 10;
+  const limit = rateLimit(`site-discovery:${getClientKey(req)}`, maxRequests);
   if (!limit.ok) {
     return json(
-      { error: { code: 'rate_limited', message: 'Too many site scans from here. Try again shortly.' } },
+      { error: { code: 'rate_limited', message: `The site-discovery limit (${maxRequests} per hour) has been reached. It resets at ${limit.resetAt}.` } },
       429,
-      { 'Retry-After': String(limit.retryAfterSeconds) },
+      { 'Retry-After': String(limit.retryAfterSeconds), 'X-RateLimit-Bucket': 'site-discovery', 'X-RateLimit-Reset': limit.resetAt },
     );
   }
 

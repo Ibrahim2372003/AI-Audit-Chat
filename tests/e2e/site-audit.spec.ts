@@ -3,20 +3,19 @@ import { test, expect, type Page } from '@playwright/test';
 /**
  * Site mode end to end: one site in, a report across its pages out.
  *
- * /api/site and /api/audit are stubbed here. What this spec covers is the
- * flow a visitor sees: the site score, the issues grouped across pages, each
- * page expandable to its own fixes, a page that failed shown as failed, and
- * the pages that were left out named with a reason.
+ * /api/site and /api/site-audit are stubbed here. What this spec covers is the
+ * flow a visitor sees: page selection, per-page progress, the site score,
+ * grouped issues, failures and named exclusions.
  */
 
 const DISCOVERY = {
   siteUrl: 'https://example.com',
   origin: 'https://example.com',
   source: 'sitemap',
-  urls: ['https://example.com/', 'https://example.com/pricing', 'https://example.com/blog'],
+  urls: ['https://example.com/', 'https://example.com/pricing', 'https://example.com/blog', 'https://example.com/about'],
   excluded: [{ url: 'https://example.com/cart', reason: 'blocked-path' }],
   excludedCounts: { 'blocked-path': 1 },
-  considered: 4,
+  considered: 5,
   notes: ['Read 3 URLs from https://example.com/sitemap.xml.'],
 };
 
@@ -103,9 +102,11 @@ test('audits a site, groups the repeated issues and expands one page', async ({ 
     });
   });
 
-  await page.route('**/api/audit', async (route) => {
+  await page.route('**/api/site-audit', async (route) => {
     const url = (route.request().postDataJSON() as { url: string }).url;
     audited.push(url);
+
+    if (url.endsWith('/pricing')) await new Promise((resolve) => setTimeout(resolve, 250));
 
     if (url.endsWith('/blog')) {
       await route.fulfill({
@@ -130,8 +131,16 @@ test('audits a site, groups the repeated issues and expands one page', async ({ 
   await page.getByLabel('Site URL').fill('example.com');
   await page.getByRole('button', { name: 'Audit site' }).click();
 
-  // The bare domain was turned into a fetchable URL, and every discovered page
-  // was audited exactly once.
+  // Discovery shows all pages with the first ten selected by default. The user can deselect pages before starting.
+  await expect(page.getByLabel('Select https://example.com/about')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Select https://example.com/', exact: true })).toBeChecked();
+  await page.getByLabel('Select https://example.com/about').uncheck();
+  await page.getByRole('button', { name: 'Audit 3 selected pages' }).click();
+  await expect(page.getByRole('region', { name: 'Page scan progress' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Page scan progress' })).toContainText(/Queued|Checking|Done|Failed/);
+  await expect(page.getByRole('status')).toContainText(/pages checked/);
+
+  // The bare domain was normalized and each selected page is audited once.
   await expect
     .poll(() => [...audited].sort())
     .toEqual([
@@ -142,7 +151,7 @@ test('audits a site, groups the repeated issues and expands one page', async ({ 
 
   // A site score that covers the two pages that answered, not the one that failed.
   await expect(page.getByText('65/100')).toBeVisible();
-  await expect(page.getByText(/2 pages read, 1 failed/)).toBeVisible();
+  await expect(page.getByText(/3 pages checked, 1 failed/)).toBeVisible();
 
   // The issue that repeats across pages is one entry, named as such.
   await expect(
@@ -162,7 +171,11 @@ test('audits a site, groups the repeated issues and expands one page', async ({ 
   await expect(fixes.locator('pre').first()).toContainText('<title>');
 
   // The page that was not audited is named with its reason.
-  await expect(page.getByText('1 page was not audited')).toBeVisible();
+  await expect(page.getByText('2 pages were not audited')).toBeVisible();
+  await page.getByText('2 pages were not audited').click();
+  await expect(page.getByText('https://example.com/cart')).toBeVisible();
+  await expect(page.getByText('https://example.com/about')).toBeVisible();
+  await expect(page.getByText('not selected for this scan')).toBeVisible();
 
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
 });

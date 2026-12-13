@@ -6,19 +6,20 @@ import Link from 'next/link';
 import { AuditForm } from '../../components/audit/AuditForm';
 import { SiteReport } from '../../components/audit/SiteReport';
 import { buildSiteReport } from '../../lib/audit/site-report';
-import { runSiteAudit } from '../../lib/audit/site-run';
+import { estimateRemainingMs, formatRemainingTime, runSiteAudit } from '../../lib/audit/site-run';
+import { initialSelection, summarizeSelection, toggleSelection } from '../../lib/audit/site-selection';
+import { EXCLUSION_LABELS, MAX_PAGES } from '../../lib/audit/discovery-types';
 
 /**
  * Site mode: one site in, one report across its pages out.
  *
- * Two steps, on purpose. POST /api/site only finds the pages (a sitemap, or
- * the homepage's links), then this page audits each one through /api/audit a
- * few at a time. One serverless request cannot fetch and score ten pages
- * inside its time limit, and a page that fails here becomes a failed row in
- * the report instead of taking the whole report down with it.
+ * Two steps, on purpose. POST /api/site only finds the pages. The user picks
+ * up to ten, and this page audits each through /api/site-audit, six at a time.
+ * A page that fails becomes a failed row instead of taking the whole report
+ * down with it.
  */
 
-const CONCURRENCY = 3;
+const CONCURRENCY = 6;
 
 class AuditRequestError extends Error {
   constructor(message, code = null) {
@@ -64,7 +65,7 @@ async function discover(target) {
 }
 
 async function auditPage(url) {
-  const { response, body } = await postJson('/api/audit', url);
+  const { response, body } = await postJson('/api/site-audit', url);
   if (!response.ok || !body || !Array.isArray(body.actions)) {
     throw new AuditRequestError(
       (body && body.error && body.error.message) || 'The audit failed. Try again in a moment.',
@@ -75,11 +76,14 @@ async function auditPage(url) {
 }
 
 export default function SiteAuditPage() {
-  const [phase, setPhase] = useState('idle'); // idle | scanning | auditing | ready | error
+  const [phase, setPhase] = useState('idle'); // idle | scanning | selecting | auditing | ready | error
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [report, setReport] = useState(null);
   const [failure, setFailure] = useState(null);
   const [currentUrl, setCurrentUrl] = useState('');
+  const [discovery, setDiscovery] = useState(null);
+  const [selectedUrls, setSelectedUrls] = useState([]);
+  const [pageStates, setPageStates] = useState({});
 
   async function scan(target) {
     setCurrentUrl(target);
@@ -108,21 +112,44 @@ export default function SiteAuditPage() {
       return;
     }
 
-    setProgress({ done: 0, total: discovery.urls.length });
+    setDiscovery(discovery);
+    const selected = initialSelection(discovery.urls);
+    setSelectedUrls(selected);
+    setPageStates(Object.fromEntries(discovery.urls.map((url) => [url, selected.includes(url) ? 'queued' : 'not selected'])));
+    setPhase('selecting');
+  }
+
+  async function startAudit(urls = selectedUrls) {
+    if (!discovery || urls.length === 0) return;
+    setProgress({ done: 0, total: urls.length });
+    setPageStates(Object.fromEntries(discovery.urls.map((url) => [url, urls.includes(url) ? 'queued' : 'not selected'])));
     setPhase('auditing');
 
     const outcomes = await runSiteAudit({
-      urls: discovery.urls,
+      urls,
+      onStart: ({ url }) => setPageStates((states) => ({ ...states, [url]: 'checking' })),
       audit: auditPage,
       concurrency: CONCURRENCY,
-      onProgress: ({ done, total }) => setProgress({ done, total }),
+      onProgress: ({ done, total, url, state, elapsedMs }) => {
+        setProgress({ done, total, elapsedMs });
+        setPageStates((states) => ({ ...states, [url]: state }));
+      },
     });
 
-    setReport(buildSiteReport({ discovery, outcomes }));
+    const selectedSet = new Set(urls);
+    const excluded = discovery.urls.filter((url) => !selectedSet.has(url)).map((url) => ({ url, reason: 'not-selected' }));
+    const reportDiscovery = {
+      ...discovery,
+      urls,
+      excluded: [...discovery.excluded, ...excluded],
+      excludedCounts: { ...discovery.excludedCounts, 'not-selected': excluded.length },
+    };
+    setReport(buildSiteReport({ discovery: reportDiscovery, outcomes }));
     setPhase('ready');
   }
 
   const busy = phase === 'scanning' || phase === 'auditing';
+  const selectionSummary = discovery ? summarizeSelection(discovery.urls, selectedUrls) : null;
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 pb-10">
@@ -137,9 +164,8 @@ export default function SiteAuditPage() {
 
       <div className="pt-4">
         <p className="max-w-xl text-sm leading-relaxed text-[#8891A3]">
-          The site&rsquo;s sitemap is read first, then up to 10 of its pages are checked one by
-          one. You get a score for the site, every page with its own fixes, and the issues that
-          show up across pages grouped together.
+          The site&rsquo;s page list is found first. Choose up to 10 to check, then get a site score,
+          each page&rsquo;s fixes, and issues grouped across the pages.
         </p>
 
         <AuditForm
@@ -149,8 +175,33 @@ export default function SiteAuditPage() {
           label="Site URL"
           buttonLabel="Audit site"
           busyLabel={phase === 'scanning' ? 'Finding pages…' : 'Auditing…'}
-          hint="Public sites only. Up to 10 pages are read, starting with the sitemap."
+          hint="Public sites only. Choose up to 10 pages after discovery."
         />
+
+        {phase === 'selecting' && discovery && (
+          <section aria-label="Choose pages to audit" className="mt-5 rounded-lg border border-[#262B36] bg-[#12151C] p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[#E7E9EE]">Choose pages</h2>
+                <p className="mt-1 text-xs text-[#8891A3]">{discovery.urls.length} pages found. Select up to {MAX_PAGES}; the first {Math.min(MAX_PAGES, discovery.urls.length)} are selected by default.</p>
+              </div>
+              <span className="text-xs text-[#E7E9EE]">{selectedUrls.length}/{MAX_PAGES} selected</span>
+            </div>
+            <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto">
+              {discovery.urls.map((url) => {
+                const checked = selectedUrls.includes(url);
+                return <li key={url} className="flex min-w-0 items-start gap-2 rounded-md border border-[#262B36] px-2 py-2">
+                  <input type="checkbox" aria-label={`Select ${url}`} checked={checked} disabled={!checked && selectedUrls.length >= MAX_PAGES} onChange={(event) => setSelectedUrls((current) => toggleSelection(current, url, event.target.checked))} className="mt-1 h-4 w-4 shrink-0 accent-[#7C9CFF]" />
+                  <span className="min-w-0 break-all font-mono text-xs leading-relaxed text-[#E7E9EE]">{url}</span>
+                </li>;
+              })}
+            </ul>
+            <button type="button" disabled={selectedUrls.length === 0} onClick={() => void startAudit()} className="mt-3 w-full rounded-md bg-[#7C9CFF] px-4 py-2.5 text-sm font-semibold text-[#12151C] disabled:opacity-50">
+              Audit {selectedUrls.length} selected {selectedUrls.length === 1 ? 'page' : 'pages'}
+            </button>
+            {selectionSummary && selectionSummary.leftOut > 0 && <p className="mt-2 text-xs text-[#8891A3]">{selectionSummary.leftOut} found pages will be left out of this scan.</p>}
+          </section>
+        )}
 
         {busy && (
           <div
@@ -165,9 +216,20 @@ export default function SiteAuditPage() {
             <p className="min-w-0 break-all text-sm text-[#E7E9EE]">
               {phase === 'scanning'
                 ? `Finding pages on ${currentUrl}…`
-                : `Audited ${progress.done} of ${progress.total} pages…`}
+                : `${progress.done} of ${progress.total} pages checked. ${formatRemainingTime(estimateRemainingMs(progress.done, progress.total, progress.elapsedMs, CONCURRENCY))}`}
             </p>
           </div>
+        )}
+
+        {phase === 'auditing' && discovery && (
+          <section aria-label="Page scan progress" className="mt-4 rounded-lg border border-[#262B36] bg-[#12151C] p-3">
+            <ul className="max-h-80 space-y-2 overflow-y-auto">
+              {selectedUrls.map((url) => <li key={url} className="flex items-start justify-between gap-3 border-b border-[#262B36] pb-2 text-xs last:border-0">
+                <span className="min-w-0 break-all font-mono text-[#E7E9EE]">{url}</span>
+                <span className="shrink-0 text-[#8891A3]">{({ queued: 'Queued', checking: 'Checking', done: 'Done', failed: 'Failed', 'not selected': 'Not selected' })[pageStates[url]] ?? pageStates[url]}</span>
+              </li>)}
+            </ul>
+          </section>
         )}
 
         {phase === 'error' && failure && (

@@ -8,6 +8,8 @@ import { EXCLUSION_LABELS, type ExclusionReason } from '@/lib/audit/discovery-ty
 import { ActionList } from './ActionList';
 import { CopyButton } from './CopyButton';
 
+const MAX_RENDERED_EXCLUDED_PAGES = 50;
+
 const SEVERITY_CLASS: Record<string, string> = {
   critical: 'border-[#F0665A]/50 bg-[#F0665A]/10 text-[#F0665A]',
   high: 'border-[#E8B44D]/50 bg-[#E8B44D]/10 text-[#E8B44D]',
@@ -271,7 +273,7 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
             {notAuditedCount} {notAuditedCount === 1 ? 'page was' : 'pages were'} not audited
           </summary>
           <ul aria-label="Excluded pages" className="mt-3 space-y-1">
-            {report.excluded.map((item) => (
+            {report.excluded.slice(0, MAX_RENDERED_EXCLUDED_PAGES).map((item) => (
               <li key={`${item.url}-${item.reason}`} className="text-xs leading-relaxed text-[#8891A3]">
                 <span className="break-all font-mono text-[#C4C9D4]">{item.url}</span>
                 {' - '}
@@ -279,9 +281,9 @@ export function SiteReport({ report, onRecheck, rechecking = false }: Props) {
               </li>
             ))}
           </ul>
-          {excludedCount < notAuditedCount && (
+          {(excludedCount < notAuditedCount || excludedCount > MAX_RENDERED_EXCLUDED_PAGES) && (
             <p className="mt-2 text-[11px] text-[#8891A3]">
-              Listing {excludedCount} pages with reasons; some eligible pages may be collapsed.
+              Listing {Math.min(excludedCount, MAX_RENDERED_EXCLUDED_PAGES)} of {excludedCount} pages with reasons; some eligible pages may be collapsed.
             </p>
           )}
         </details>

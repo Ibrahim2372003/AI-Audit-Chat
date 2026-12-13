@@ -5,7 +5,7 @@ import { getClientKey, rateLimit } from '@/lib/security/rate-limit';
 import { json, STATUS_BY_CODE, siteFetchCodeOf, siteFetchMessageOf } from '@/lib/audit/http';
 
 /**
- * POST /api/audit  { url }  ->  a structured, prioritised report.
+ * POST /api/audit { url } -> a structured, prioritised single-page report.
  *
  * No model call on this path, by design: the score, the findings and the
  * action list are all deterministic functions of the fetched HTML, so a
@@ -13,9 +13,9 @@ import { json, STATUS_BY_CODE, siteFetchCodeOf, siteFetchMessageOf } from '@/lib
  * (/api/audit-chat) uses the same runner and then adds its own commentary on
  * top; this endpoint stops at the report.
  *
- * Same request limits as the chat route: the same in-memory limiter and the
- * same 20-per-hour-per-IP ceiling, in its own bucket so a report does not eat
- * the conversation's budget.
+ * Uses an in-memory, hourly bucket separate from chat, with a configurable
+ * default of 30 requests per client IP. Site mode uses the sibling
+ * /api/site-audit endpoint and its independent 100-request bucket.
  */
 
 export const runtime = 'nodejs';
@@ -29,13 +29,18 @@ const BodySchema = z.object({
   url: z.string().trim().min(1).max(MAX_URL_LENGTH),
 });
 
-export async function POST(req: Request) {
-  const limit = rateLimit(`audit:${getClientKey(req)}`);
+export async function handleAudit(req: Request, isSitePage = false) {
+  const bucket = isSitePage ? 'site-page-audits' : 'single-page-audits';
+  const envName = isSitePage ? 'SITE_PAGE_AUDIT_RATE_LIMIT_PER_HOUR' : 'AUDIT_PAGE_RATE_LIMIT_PER_HOUR';
+  const defaultLimit = isSitePage ? 100 : 30;
+  const configuredLimit = Number(process.env[envName]);
+  const maxRequests = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : defaultLimit;
+  const limit = rateLimit(`${bucket}:${getClientKey(req)}`, maxRequests);
   if (!limit.ok) {
     return json(
-      { error: { code: 'rate_limited', message: 'Too many audits from here. Try again shortly.' } },
+      { error: { code: 'rate_limited', message: `The ${bucket} limit (${maxRequests} per hour) has been reached. It resets at ${limit.resetAt}.` } },
       429,
-      { 'Retry-After': String(limit.retryAfterSeconds) },
+      { 'Retry-After': String(limit.retryAfterSeconds), 'X-RateLimit-Bucket': bucket, 'X-RateLimit-Reset': limit.resetAt },
     );
   }
 
@@ -67,4 +72,8 @@ export async function POST(req: Request) {
       500,
     );
   }
+}
+
+export function POST(req: Request) {
+  return handleAudit(req, false);
 }

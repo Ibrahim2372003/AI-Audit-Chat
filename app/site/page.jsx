@@ -8,7 +8,7 @@ import { SiteReport } from '../../components/audit/SiteReport';
 import { buildSiteReport } from '../../lib/audit/site-report';
 import { estimateRemainingMs, formatRemainingTime, runSiteAudit } from '../../lib/audit/site-run';
 import { initialSelection, summarizeSelection, toggleSelection } from '../../lib/audit/site-selection';
-import { EXCLUSION_LABELS, MAX_PAGES } from '../../lib/audit/discovery-types';
+import { MAX_PAGES } from '../../lib/audit/discovery-types';
 
 /**
  * Site mode: one site in, one report across its pages out.
@@ -20,6 +20,7 @@ import { EXCLUSION_LABELS, MAX_PAGES } from '../../lib/audit/discovery-types';
  */
 
 const CONCURRENCY = 6;
+const MAX_RENDERED_PICKER_PAGES = 50;
 
 class AuditRequestError extends Error {
   constructor(message, code = null) {
@@ -188,7 +189,7 @@ export default function SiteAuditPage() {
               <span className="text-xs text-[#E7E9EE]">{selectedUrls.length}/{MAX_PAGES} selected</span>
             </div>
             <ul className="mt-3 max-h-80 space-y-2 overflow-y-auto">
-              {discovery.urls.map((url) => {
+              {discovery.urls.slice(0, MAX_RENDERED_PICKER_PAGES).map((url) => {
                 const checked = selectedUrls.includes(url);
                 return <li key={url} className="flex min-w-0 items-start gap-2 rounded-md border border-[#262B36] px-2 py-2">
                   <input type="checkbox" aria-label={`Select ${url}`} checked={checked} disabled={!checked && selectedUrls.length >= MAX_PAGES} onChange={(event) => setSelectedUrls((current) => toggleSelection(current, url, event.target.checked))} className="mt-1 h-4 w-4 shrink-0 accent-[#7C9CFF]" />
@@ -196,6 +197,7 @@ export default function SiteAuditPage() {
                 </li>;
               })}
             </ul>
+            {discovery.urls.length > MAX_RENDERED_PICKER_PAGES && <p className="mt-2 text-xs text-[#8891A3]">Showing the first {MAX_RENDERED_PICKER_PAGES} of {discovery.urls.length} pages.</p>}
             <button type="button" disabled={selectedUrls.length === 0} onClick={() => void startAudit()} className="mt-3 w-full rounded-md bg-[#7C9CFF] px-4 py-2.5 text-sm font-semibold text-[#12151C] disabled:opacity-50">
               Audit {selectedUrls.length} selected {selectedUrls.length === 1 ? 'page' : 'pages'}
             </button>
@@ -216,7 +218,7 @@ export default function SiteAuditPage() {
             <p className="min-w-0 break-all text-sm text-[#E7E9EE]">
               {phase === 'scanning'
                 ? `Finding pages on ${currentUrl}…`
-                : `${progress.done} of ${progress.total} pages checked. ${formatRemainingTime(estimateRemainingMs(progress.done, progress.total, progress.elapsedMs, CONCURRENCY))}`}
+                : `${progress.done} of ${progress.total} pages checked. ${formatRemainingTime(estimateRemainingMs(progress.done, progress.total, progress.elapsedMs))}`}
             </p>
           </div>
         )}

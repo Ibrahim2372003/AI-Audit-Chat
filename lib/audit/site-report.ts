@@ -195,7 +195,7 @@ export function buildSiteReport({
     generatedAt: generatedAt ?? new Date().toISOString(),
     audited,
     failed,
-    notAuditedCount: Math.max(0, discovery.considered - outcomes.length + Object.values(discovery.excludedCounts).reduce((sum, value) => sum + (value ?? 0), 0)),
+    notAuditedCount: Math.max(0, discovery.considered - outcomes.length),
     siteScore,
     scoreLow: scores.length ? Math.min(...scores) : null,
     scoreHigh: scores.length ? Math.max(...scores) : null,

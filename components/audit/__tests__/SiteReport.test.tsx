@@ -148,9 +148,26 @@ describe('SiteReport', () => {
 
   it('says which pages were left out and why', () => {
     renderReport();
-    expect(screen.getByText('2 pages were not audited')).toBeInTheDocument();
+    expect(screen.getByText('1 page was not audited')).toBeInTheDocument();
     expect(screen.getByText('https://example.com/cart')).toBeInTheDocument();
     expect(screen.getByText(/a path this tool skips/)).toBeInTheDocument();
+  });
+
+  it('caps the rendered excluded-page list', () => {
+    const excluded = Array.from({ length: 60 }, (_, index) => ({
+      url: `https://example.com/excluded-${index}`,
+      reason: 'blocked-path' as const,
+    }));
+    const site = buildSiteReport({
+      discovery: { ...discovery, excluded, considered: 60, excludedCounts: { 'blocked-path': 60 } },
+      outcomes: [],
+      generatedAt: '2026-12-13T00:00:00.000Z',
+    });
+    render(<SiteReport report={site} onRecheck={() => {}} />);
+
+    const list = screen.getByRole('list', { name: 'Excluded pages' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(screen.getByText(/Listing 50 of 60 pages with reasons/)).toBeInTheDocument();
   });
 
   it('rechecks the whole site from the button', async () => {

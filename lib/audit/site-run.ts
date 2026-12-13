@@ -82,16 +82,15 @@ export async function runSiteAudit({
 
 /**
  * Estimate remaining wall-clock time from the observed completion pace.
- * Dividing by concurrency accounts for the parallel workers. This is a rough
+ * The observed completion pace already reflects parallel workers. This is a rough
  * estimate, not a promise, because page response times can vary widely.
  */
 export function estimateRemainingMs(
   completed: number,
   total: number,
   elapsedMs: number,
-  concurrency: number,
 ): number | null {
-  if (completed <= 0 || total <= completed || elapsedMs <= 0 || concurrency <= 0) return null;
+  if (completed <= 0 || total <= completed || elapsedMs <= 0) return null;
   const remaining = total - completed;
   // Elapsed time per completed page already reflects concurrent throughput.
   return Math.ceil((elapsedMs / completed) * remaining);

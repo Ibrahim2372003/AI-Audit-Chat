@@ -180,6 +180,26 @@ test('audits a site, groups the repeated issues and expands one page', async ({ 
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
 });
 
+test('caps the rendered page picker while keeping the full discovery count', async ({ page }) => {
+  const urls = Array.from({ length: 2000 }, (_, index) => `https://example.com/page-${index}`);
+  await page.route('**/api/site', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...DISCOVERY, urls, considered: urls.length, excluded: [], excludedCounts: {} }),
+    });
+  });
+
+  await page.goto('/site');
+  await page.getByLabel('Site URL').fill('example.com');
+  await page.getByRole('button', { name: 'Audit site' }).click();
+
+  await expect(page.getByText('2000 pages found.')).toBeVisible();
+  await expect(page.getByText('Showing the first 50 of 2000 pages.')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(50);
+  await expect(page.getByLabel('Select https://example.com/page-1999')).toHaveCount(0);
+});
+
 test('shows why a site scan failed and offers a retry', async ({ page }) => {
   let calls = 0;
   await page.route('**/api/site', async (route) => {

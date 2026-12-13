@@ -95,11 +95,23 @@ describe('POST /api/site: discovery', () => {
     expect(JSON.stringify(body)).not.toContain('Cannot read');
   });
 
-  it('rate limits one client after 20 scans, in its own bucket', async () => {
+  it('uses a valid env override for the discovery limit', async () => {
+    mockedDiscover.mockResolvedValue(DISCOVERY);
+    process.env.SITE_DISCOVERY_RATE_LIMIT_PER_HOUR = '2';
+    const key = `site-env-${crypto.randomUUID()}`;
+    expect((await POST(request({ url: 'https://example.com' }, key))).status).toBe(200);
+    expect((await POST(request({ url: 'https://example.com' }, key))).status).toBe(200);
+    const limited = await POST(request({ url: 'https://example.com' }, key));
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.message).toMatch(/2 per hour/);
+    delete process.env.SITE_DISCOVERY_RATE_LIMIT_PER_HOUR;
+  });
+
+  it('rate limits discovery after 10 requests with bucket and reset details', async () => {
     mockedDiscover.mockResolvedValue(DISCOVERY);
     const key = `site-${crypto.randomUUID()}`;
 
-    for (let index = 0; index < 20; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       const response = await POST(request({ url: 'https://example.com' }, key));
       expect(response.status).toBe(200);
     }
@@ -107,6 +119,9 @@ describe('POST /api/site: discovery', () => {
     const limited = await POST(request({ url: 'https://example.com' }, key));
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
-    expect((await limited.json()).error.code).toBe('rate_limited');
+    expect(limited.headers.get('X-RateLimit-Bucket')).toBe('site-discovery');
+    const body = await limited.json();
+    expect(body.error.code).toBe('rate_limited');
+    expect(body.error.message).toMatch(/site-discovery.*10 per hour.*resets at/);
   });
 });

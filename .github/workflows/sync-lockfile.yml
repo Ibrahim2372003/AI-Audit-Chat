@@ -1,0 +1,23 @@
+# Temporary: regenerates package-lock.json for the Prisma dependency, which is
+# too large to commit through the web editor. Removed in the next commit.
+name: Sync package-lock
+on:
+  push:
+    branches: [feat/saved-history]
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git diff --cached --quiet || git commit -m "Sync package-lock.json with package.json"
+          git push

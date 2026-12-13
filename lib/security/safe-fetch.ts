@@ -34,6 +34,10 @@ import {
  *    SEO tags we parse live near the top of the document
  *  - ports 80/443 only; http/https only; no credentials in URLs
  *
+ * safeFetchText is the same guard for the other documents this app reads
+ * (sitemaps and robots.txt during site discovery): identical address,
+ * redirect, timeout and size handling, with a wider content-type rule.
+ *
  * Known limitations are listed in README.md ("Known gaps").
  */
 
@@ -62,6 +66,40 @@ export type SafeFetchResult = {
   /** True when the body hit the size cap and was cut short. */
   truncated: boolean;
 };
+
+/** The same read, without assuming the document is HTML. */
+export type SafeFetchTextResult = {
+  text: string;
+  finalUrl: string;
+  truncated: boolean;
+};
+
+/**
+ * `acceptContentTypes` widens what counts as a readable document. It exists
+ * for site discovery, which reads sitemaps and robots.txt, and it never
+ * weakens the address and redirect checks below: those are the same for every
+ * content type. The default is still HTML only.
+ */
+export type SafeFetchTextDeps = SafeFetchDeps & {
+  /** Content-type substrings that count as readable. Default: ['text/html']. */
+  acceptContentTypes?: readonly string[];
+  /** What the rejection message names as expected. Default: derived from acceptContentTypes. */
+expectedLabel?: string;
+};
+
+type ContentAccept = { label: string; matches: (contentType: string) => boolean };
+
+function contentAcceptFor(deps: SafeFetchTextDeps): ContentAccept {
+  const types = deps.acceptContentTypes?.length ? deps.acceptContentTypes : ['text/html'];
+  const label = deps.expectedLabel ?? types.join(' or ');
+  return {
+    label,
+    matches: (contentType) => {
+      const lower = contentType.toLowerCase();
+      return types.some((type) => lower.includes(type.toLowerCase()));
+    },
+  };
+}
 
 const defaultResolve: Resolver = async (hostname) => {
   const results = await dns.promises.lookup(hostname, { all: true, verbatim: true });
@@ -296,10 +334,11 @@ function toSiteFetchError(error: unknown, timedOut: boolean, timeoutMs: number):
   return new SiteFetchError('network_error', SITE_FETCH_MESSAGES.network_error, detail);
 }
 
-export async function safeFetchHtml(
+export async function safeFetchText(
   rawUrl: string,
-  deps: SafeFetchDeps = {},
-): Promise<SafeFetchResult> {
+  deps: SafeFetchTextDeps = {},
+): Promise<SafeFetchTextResult> {
+  const accept = contentAcceptFor(deps);
   const policy = {
     allowedPorts: deps.allowedPorts ?? DEFAULT_ALLOWED_PORTS,
     isPublicAddress: deps.isPublicAddress ?? isPublicAddress,
@@ -355,21 +394,40 @@ export async function safeFetchHtml(
       }
 
       const rawContentType = String(res.headers['content-type'] ?? '');
-      if (!rawContentType.includes('text/html')) {
+      if (!accept.matches(rawContentType)) {
         res.destroy();
         throw new SiteFetchError(
           'not_html',
-          `Expected HTML, got content-type "${sanitizeForMessage(rawContentType) || 'unknown'}"`,
+          `Expected ${accept.label}, got content-type "${sanitizeForMessage(rawContentType) || 'unknown'}"`,
           'content-type check',
         );
       }
 
       const { text, truncated } = await readBody(res, maxBodyBytes, controller.signal);
-      return { html: text, finalUrl: current.toString(), truncated };
+      return { text, finalUrl: current.toString(), truncated };
     }
   } catch (error) {
     throw toSiteFetchError(error, timedOut, timeoutMs);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The HTML-only read, unchanged for every existing caller.
+ *
+ * Kept as its own export so the common path cannot accidentally accept a
+ * non-HTML document: a JSON or image response must still be reported as
+ * "not HTML" rather than scored as an empty page.
+ */
+export async function safeFetchHtml(
+  rawUrl: string,
+  deps: SafeFetchDeps = {},
+): Promise<SafeFetchResult> {
+  const { text, finalUrl, truncated } = await safeFetchText(rawUrl, {
+    ...deps,
+    acceptContentTypes: ['text/html'],
+    expectedLabel: 'HTML',
+  });
+  return { html: text, finalUrl, truncated };
 }

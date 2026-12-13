@@ -1,9 +1,11 @@
-# Audit Chat — instant SEO page audit, plus an audit assistant
+# Audit Chat — instant SEO page audit, plus a whole-site audit
 
 Paste a public page URL and get a structured SEO report back: a 0–100 score,
 the checks behind it, and a prioritised list of what to fix with the exact
-HTML to paste in. One click rechecks the same page. The streaming AI chat that
-can talk the findings through is still there, at `/audit-chat`.
+HTML to paste in. One click rechecks the same page. `/site` does the same for a
+whole site: it reads the site's sitemap, audits up to 10 of its pages, and
+groups the issues that repeat across pages. The streaming AI chat that can talk
+the findings through is still there, at `/audit-chat`.
 
 Built as a FlyRank internship capstone (FE2 track).
 
@@ -35,6 +37,19 @@ flow in one screen.
 6. The chat at `/audit-chat` uses the same audit runner and adds plain-language
    interpretation, plus an optional AI metadata-suggestion action. The chat
    needs a provider key; the homepage report does not.
+7. `/site` audits a whole site in two steps. `POST /api/site` only *finds* the
+   pages: it reads `/sitemap.xml`, follows a sitemap index (first 3 child
+   sitemaps), falls back to a sitemap declared in `robots.txt`, and finally to
+   the links on the homepage. It returns at most 10 normalised, de-duplicated
+   URLs, ranked shallowest first, with a stated reason for every page it left
+   out. The browser then audits each page through `POST /api/audit`, three at a
+   time, and assembles one report:
+   - a site score (the mean of the pages that answered, rounded),
+   - a table of every audited page with its score and fix count, each row
+     expandable to that page's own fix list,
+   - the issues grouped across pages ("Add a meta description on 7 of 10
+     pages", with the pages listed), most repeated first,
+   - a page that could not be read shown as a failed row, not as a zero.
 
 ## Run it locally
 
@@ -82,13 +97,14 @@ never logs keys, headers, or request bodies.
 npm test            # Vitest + React Testing Library
 npx tsc --noEmit    # TypeScript
 npm run build       # production build (Next.js)
-npm run test:e2e    # Playwright: the chat flow, the homepage flow, form states, recheck
+npm run test:e2e    # Playwright: chat flow, page flow, site flow, form states, recheck
 ```
 
 The Playwright suite runs in CI on every push (`.github/workflows/test.yml`
 installs Chromium, builds, and starts the app). It covers the chat end to end
-against the real route, and the homepage against a stubbed `/api/audit` so the
-UI tests do not depend on an external website being up.
+against the real route, and the homepage and site pages against a stubbed
+`/api/audit` and `/api/site` so the UI tests do not depend on an external
+website being up.
 
 ## Environment variables
 
@@ -109,14 +125,17 @@ a designed error banner, not a crash. `POST /api/audit` never reads these.
 ```
 app/
   page.jsx                     homepage: URL form + report (no model call)
+  site/page.jsx                site mode: discovery, then one audit per page
   audit-chat/page.jsx          the chat, at its own route
   api/audit/route.ts           POST { url } -> scored report + action list
+  api/site/route.ts            POST { url } -> pages to audit, and why the rest were skipped
   api/audit-chat/route.ts      POST chat: rate limit -> validate -> stream
   api/seo-suggestions/route.ts rate-limited, safe-fetch-backed suggestion endpoint
   layout.jsx, error.tsx, audit-chat/error.tsx   shell and route error boundaries
 components/
   audit/AuditForm.tsx          URL form: validation, bare-domain normalising, busy state
   audit/AuditReport.tsx        score header, priority list, recheck
+  audit/SiteReport.tsx         site score, issues grouped across pages, per-page rows
   audit/ActionList.tsx         one card per fix, with the snippet and copy button
   audit/CopyButton.tsx         clipboard with a visible fallback when refused
   chat/AuditChat.tsx           the chat UI (rendered by app/audit-chat/page.jsx)
@@ -126,13 +145,18 @@ components/
 lib/
   audit/run-audit.ts           the one place a URL is fetched, parsed and scored
   audit/report.ts              score + findings -> prioritised action list (no scoring)
+  audit/discover.ts            sitemap / robots.txt / homepage-link discovery, capped at 10
+  audit/discovery-types.ts     the discovery shape and copy, free of server-only imports
+  audit/site-run.ts            the browser-side queue: 3 audits at once, failures kept as rows
+  audit/site-report.ts         page reports -> site score and issues grouped across pages
+  audit/http.ts                the status-code map and JSON envelope both routes share
   ai/tools/fetch-meta-tags.ts  the chat's tool, a thin wrapper over run-audit
   ai/model.ts                  provider/model selection (server-side env)
   ai/errors.ts                 provider-error classification + safe client codes
   ai/seo-suggestions.ts        audit-backed structured suggestion generation
   security/                    rate-limit.ts, validate-input.ts, ssrf.ts (destination policy),
                                safe-fetch.ts (guarded fetch), site-fetch-error.ts (typed errors)
-tests/e2e/                     Playwright: audit-chat.spec.ts, homepage-audit.spec.ts
+tests/e2e/                     Playwright: audit-chat, homepage-audit, site-audit specs
 ```
 
 **Stack**: Next.js (App Router) + the Vercel AI SDK (`ai`, `@ai-sdk/react`,
@@ -161,6 +185,17 @@ from.
   fullscreen fragment shader with three uniforms — Three.js's scene graph,
   camera, and renderer abstractions would add real bundle weight for something
   this doesn't need. Zero new dependencies for it.
+- **Site mode is two requests, not one crawl.** A serverless function cannot
+  fetch and score ten pages inside its time limit, so `POST /api/site` only
+  discovers the pages and the browser audits them through the existing
+  `POST /api/audit`, three at a time. That keeps one code path for scoring,
+  keeps a slow page from timing out the whole scan, and makes a per-page
+  failure a row in the report instead of a dead request. The cost is honest and
+  visible: a site scan is up to 10 audits against the hourly limit, and the
+  report says how many pages it read.
+- **The site score only covers pages that answered.** A failed page is shown as
+  failed and excluded from the mean, not counted as a zero, because "3 of 10
+  pages 404'd" is information the average would destroy.
 - **In-memory rate limiting, not a Redis-backed service.** Deliberately the
   minimal, dependency-free option: works within a warm serverless instance
   (stops a casual abuse loop from one IP), but doesn't coordinate across cold
@@ -216,10 +251,12 @@ instances, not a generic "AI helped write code" claim:
 
 - **Rate limiting**: `lib/security/rate-limit.ts` — 20 requests/hour per client
   IP (`x-forwarded-for`), in-memory, checked before the request body is parsed.
-  Applied to `/api/audit`, `/api/audit-chat` and `/api/seo-suggestions`.
+  Applied to `/api/audit`, `/api/audit-chat`, `/api/seo-suggestions` and
+  `/api/site` (the site scan has its own bucket, so it does not spend the page
+  audits' budget).
 - **Input caps**: `lib/security/validate-input.ts` for chat messages (40
   messages, 4,000 characters per part); a 2,048-character URL cap on
-  `/api/audit`. Both reject before any fetch or model call.
+  `/api/audit` and `/api/site`. All reject before any fetch or model call.
 - **No diagnostic leakage**: site-fetch failures return a typed code and a
   fixed user-safe message. Resolved addresses, ports, status details and raw
   network text stay in server logs.
@@ -253,6 +290,13 @@ instances, not a generic "AI helped write code" claim:
   and robots directives. It is not a crawl, it does not check content quality,
   internal linking, Core Web Vitals or indexing status, and a high score is not
   a ranking promise.
+- **Site mode is a sample, not a crawl.** At most 10 pages are read, ranked
+  shallowest first, so a 500-page site gets its homepage and top sections
+  checked, not all of it. The report says so. A sitemap served as a `.gz` file
+  is not read (the guarded fetch does not gunzip a payload), so those sites
+  fall back to the homepage links. Query strings are dropped as duplicates,
+  `www.` and the bare domain count as one site, and login/cart/search/admin
+  paths are skipped by design.
 - **No persistence.** Reports are not stored, there is no history and no
   compare-to-last-time. That is phase 2, not an oversight.
 - **WAVE and a real keyboard-only pass**: WAVE was run once by the human

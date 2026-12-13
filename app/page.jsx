@@ -147,6 +147,12 @@ export default function HomePage() {
           </Link>
           .
         </p>
+        <p className="mt-2 text-xs text-[#8891A3]">
+          <Link href="/site" className="text-[#7C9CFF] underline underline-offset-2">
+            Audit a whole site
+          </Link>{" "}
+          instead: up to 10 pages, one report.
+        </p>
       </footer>
     </main>
   );

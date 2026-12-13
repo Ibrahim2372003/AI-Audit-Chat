@@ -15,9 +15,6 @@ export function AuditChat() {
     transport: new DefaultChatTransport({
       api: '/api/audit-chat',
     }),
-    onError: (err) => {
-      console.error('[audit-chat] client error:', err.message);
-    },
   });
 
   const inputRef = useRef<HTMLInputElement>(null);

@@ -204,7 +204,9 @@ from.
   per hour. Set
   `AUDIT_PAGE_RATE_LIMIT_PER_HOUR`, `SITE_PAGE_AUDIT_RATE_LIMIT_PER_HOUR`, and
   `SITE_DISCOVERY_RATE_LIMIT_PER_HOUR` to tune them. A 429 identifies its bucket
-  and reset time.
+  and reset time. The site-page bucket is selected by this public endpoint, not by a
+  server-only signal, so callers can request it directly; it is not an access
+  control or a guarantee against deliberate use of the larger limit.
 - **Accessibility fixes driven by real math, not guesswork.** Contrast ratios
   were computed with the actual WCAG relative-luminance formula before any
   color was chosen (see `AUDIT.md`) — including catching a real bug where one

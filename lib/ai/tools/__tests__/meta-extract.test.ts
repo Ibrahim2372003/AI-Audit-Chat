@@ -374,9 +374,20 @@ describe('through the tool (the production path)', () => {
     expect(result.tags.description).toBe("Don't miss & learn");
   });
 
-  it('keeps the response contract: url, fetchedAt, tags (7 keys), score, findings', async () => {
+  it('keeps the response contract: url, finalUrl, fetchedAt, truncated, tags (7 keys), score, findings', async () => {
+    // finalUrl and truncated were added when the audit runner became shared
+    // with /api/audit: a redirect or a cut-short body changes what the report
+    // can honestly claim, so the tool result carries both.
     const result = await run('<html></html>');
-    expect(Object.keys(result).sort()).toEqual(['fetchedAt', 'findings', 'score', 'tags', 'url']);
+    expect(Object.keys(result).sort()).toEqual([
+      'fetchedAt',
+      'finalUrl',
+      'findings',
+      'score',
+      'tags',
+      'truncated',
+      'url',
+    ]);
     expect(Object.keys(result.tags)).toEqual(['title', 'description', 'canonical', 'robots', 'ogTitle', 'ogImage', 'twitterCard']);
   });
 

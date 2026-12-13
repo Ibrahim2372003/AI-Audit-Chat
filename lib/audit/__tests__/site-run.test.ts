@@ -142,12 +142,12 @@ describe('runSiteAudit', () => {
 
 describe('site scan time estimate', () => {
   it('estimates remaining wall-clock time from observed completion rate and concurrency', () => {
-    expect(estimateRemainingMs(4, 10, 20_000, 2)).toBe(30_000);
+    expect(estimateRemainingMs(4, 10, 20_000)).toBe(30_000);
   });
 
   it('avoids a made-up estimate until a page completes and at completion', () => {
-    expect(estimateRemainingMs(0, 10, 0, 6)).toBeNull();
-    expect(estimateRemainingMs(10, 10, 20_000, 6)).toBeNull();
+    expect(estimateRemainingMs(0, 10, 0)).toBeNull();
+    expect(estimateRemainingMs(10, 10, 20_000)).toBeNull();
     expect(formatRemainingTime(null)).toBe('Estimating time remaining…');
   });
 

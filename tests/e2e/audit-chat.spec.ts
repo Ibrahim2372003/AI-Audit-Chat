@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 /**
- * Primary flow, end to end, against the actual live page (app/page.jsx):
+ * Primary flow, end to end, against the live chat page (app/audit-chat/page.jsx,
+ * which renders components/chat/AuditChat.tsx):
  * empty state -> submit a URL -> tool lifecycle progresses -> a real
  * findings table or a designed error banner renders (never a JSON dump,
  * never a crash) -> zero unexpected console errors along the way.
@@ -33,7 +34,9 @@ test('audits a URL end to end', async ({ page }) => {
     }
   });
 
-  await page.goto('/');
+  // The chat moved to its own route when the homepage became the URL form and
+  // report; the flow below is otherwise the one this spec always covered.
+  await page.goto('/audit-chat');
 
   await expect(
     page.getByText(/paste a page in, get a prioritized seo audit back/i)

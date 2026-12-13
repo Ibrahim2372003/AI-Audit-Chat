@@ -76,6 +76,27 @@ async function auditPage(url) {
   return body;
 }
 
+/**
+ * Hands the finished site report to the history endpoint.
+ *
+ * Failure is silent on purpose: with no database (or one that is down) the
+ * endpoint answers `{ history: { enabled: false } }` and the report on screen
+ * is unaffected. Saving is a bonus, never a step the visitor waits on.
+ */
+async function saveSiteReport(report) {
+  try {
+    const response = await fetch('/api/history/audits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'site', report }),
+    });
+    const body = await response.json();
+    return (body && body.history) || null;
+  } catch {
+    return null;
+  }
+}
+
 export default function SiteAuditPage() {
   const [phase, setPhase] = useState('idle'); // idle | scanning | selecting | auditing | ready | error
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -85,6 +106,7 @@ export default function SiteAuditPage() {
   const [discovery, setDiscovery] = useState(null);
   const [selectedUrls, setSelectedUrls] = useState([]);
   const [pageStates, setPageStates] = useState({});
+  const [saved, setSaved] = useState(null);
 
   async function scan(target) {
     setCurrentUrl(target);
@@ -145,8 +167,10 @@ export default function SiteAuditPage() {
       excluded: [...discovery.excluded, ...excluded],
       excludedCounts: { ...discovery.excludedCounts, 'not-selected': excluded.length },
     };
-    setReport(buildSiteReport({ discovery: reportDiscovery, outcomes }));
+    const siteReport = buildSiteReport({ discovery: reportDiscovery, outcomes });
+    setReport(siteReport);
     setPhase('ready');
+    setSaved(await saveSiteReport(siteReport));
   }
 
   const busy = phase === 'scanning' || phase === 'auditing';
@@ -260,24 +284,45 @@ export default function SiteAuditPage() {
         )}
 
         {phase === 'ready' && report && (
-          <SiteReport
-            report={report}
-            rechecking={false}
-            onRecheck={() => void scan(currentUrl)}
-          />
+          <>
+            <SiteReport
+              report={report}
+              rechecking={false}
+              onRecheck={() => void scan(currentUrl)}
+            />
+            {saved?.saved && saved.id && (
+              <p className="mt-3 text-xs text-[#8891A3]">
+                Saved to your history.{' '}
+                <Link
+                  href={`/history/${saved.id}`}
+                  className="text-[#7C9CFF] underline underline-offset-2"
+                >
+                  Open the saved report
+                </Link>
+                .
+              </p>
+            )}
+          </>
         )}
       </div>
 
       <footer className="mt-auto border-t border-[#262B36] pt-12">
         <p className="text-xs leading-relaxed text-[#8891A3]">
           Only the HTML the server sends is checked. Tags added by JavaScript, and the
-          X-Robots-Tag HTTP header, are not seen. Reports are not stored.
+          X-Robots-Tag HTTP header, are not seen. Reports are saved to your own
+          history when history is enabled.
         </p>
         <p className="mt-2 text-xs text-[#8891A3]">
           <Link href="/" className="text-[#7C9CFF] underline underline-offset-2">
             Audit a single page
           </Link>{' '}
           instead.
+        </p>
+        <p className="mt-2 text-xs text-[#8891A3]">
+          <Link href="/history" className="text-[#7C9CFF] underline underline-offset-2">
+            Your saved reports
+          </Link>{' '}
+          live in this browser&rsquo;s own history.
         </p>
       </footer>
     </main>

@@ -12,7 +12,7 @@ import {
   toClientError,
   toClientErrorText,
 } from '@/lib/ai/errors';
-import { toChatTurns } from '@/lib/db/chat-transcript';
+import { latestUserTurn, toChatTurns } from '@/lib/db/chat-transcript';
 import { recordChatTurns } from '@/lib/db/history';
 import { ensureSession, withSessionCookie } from '@/lib/session/visitor-session';
 
@@ -98,6 +98,17 @@ export async function POST(req: Request) {
     });
   }
 
+  // Minted before the reply starts rather than in the page, so the visitor's
+  // own message can be saved against the same visitor the report pages use.
+  const session = ensureSession(req);
+
+  // Saved as the message arrives, not after the reply finishes: a visitor who
+  // closes the tab, presses Stop, or gets a reply that errors part-way still
+  // finds their own question in history. recordChatTurns never throws and gives
+  // up after a few seconds, so a database that is down adds a short pause and
+  // never fails the reply.
+  await recordChatTurns(session?.visitorId ?? null, latestUserTurn(messages));
+
   const result = streamText({
     model: resolved.model,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -140,10 +151,6 @@ export async function POST(req: Request) {
     },
   });
 
-  // Minted here rather than in the page so the transcript can be saved against
-  // the same visitor the report pages use.
-  const session = ensureSession(req);
-
   const response = result.toUIMessageStreamResponse({
     // Forwarded to the client. Tool failures arrive here too (they become the
     // tool card's errorText), so website-fetch errors are told apart from
@@ -151,10 +158,10 @@ export async function POST(req: Request) {
     // other error sends only a fixed `ai_error:<code>` token, never a raw
     // provider message, stack trace, or anything key-shaped.
     onError: (error) => toClientErrorText(error),
-    // The transcript is saved after the stream ends, and awaited so a
-    // serverless function is not torn down mid-write. recordChatTurns never
-    // throws and gives up after a few seconds, so a database that is down adds
-    // a short pause and never fails the reply.
+    // The visitor's turn is already saved above; this adds the assistant's
+    // reply once the stream ends, and is awaited so a serverless function is
+    // not torn down mid-write. An aborted reply keeps no assistant turn: half
+    // an answer is not something the visitor would recognise in their history.
     onFinish: async ({ messages: all, isAborted }) => {
       if (isAborted) return;
       await recordChatTurns(session?.visitorId ?? null, toChatTurns(all));

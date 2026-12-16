@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
 
-import { toChatTurns } from '../chat-transcript';
+import { latestUserTurn, toChatTurns } from '../chat-transcript';
 
 function message(id: string, role: UIMessage['role'], parts: unknown[]): UIMessage {
   return { id, role, parts } as unknown as UIMessage;
@@ -56,5 +56,42 @@ describe('toChatTurns', () => {
     );
 
     expect(turns.map((turn) => turn.id)).toEqual(['m2', 'm3']);
+  });
+});
+
+describe('latestUserTurn', () => {
+  it('keeps only the question that was just asked', () => {
+    const turns = latestUserTurn([
+      message('m1', 'user', [{ type: 'text', text: 'Audit example.com' }]),
+      message('m2', 'assistant', [{ type: 'text', text: 'The description is missing.' }]),
+      message('m3', 'user', [{ type: 'text', text: 'What about the title tag?' }]),
+    ]);
+
+    expect(turns).toEqual([{ id: 'm3', role: 'user', content: 'What about the title tag?' }]);
+  });
+
+  it('still finds the question when the request ends on an assistant turn', () => {
+    const turns = latestUserTurn([
+      message('m1', 'user', [{ type: 'text', text: 'Audit example.com' }]),
+      message('m2', 'assistant', [{ type: 'text', text: 'The description is missing.' }]),
+    ]);
+
+    expect(turns.map((turn) => turn.id)).toEqual(['m1']);
+  });
+
+  it('returns nothing when the newest question carries no text', () => {
+    const turns = latestUserTurn([
+      message('m1', 'user', [{ type: 'text', text: 'Audit example.com' }]),
+      message('m2', 'user', [{ type: 'tool-confirmRescan', state: 'output-available' }]),
+    ]);
+
+    expect(turns).toEqual([]);
+  });
+
+  it('returns nothing for a conversation with no user message', () => {
+    expect(latestUserTurn([])).toEqual([]);
+    expect(
+      latestUserTurn([message('s1', 'system', [{ type: 'text', text: 'You are the audit assistant.' }])]),
+    ).toEqual([]);
   });
 });
